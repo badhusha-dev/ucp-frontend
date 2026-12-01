@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, InputAdornment, Paper, Stack, TextField,
-  ToggleButton, ToggleButtonGroup, Typography,
+  ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import { ArrowDownwardRounded, ArrowUpwardRounded, LockRounded, PrintRounded, RefreshRounded } from '@mui/icons-material';
 import { KpiCard } from '@ecommerce/shared-library/src/ui/KpiCard';
@@ -12,10 +12,10 @@ import { dateTime, money, time } from '../format';
 import { OpenShiftCard } from '../components/OpenShiftCard';
 import { printReceipt } from '../components/ReceiptView';
 
-interface Props { me: Me; can: (permission: string) => boolean; onShiftChanged: () => void }
+interface Props { me: Me; can: (permission: string) => boolean; onShiftChanged: () => void; offlineWaiting?: number }
 
 /** The cashier's drawer: live X report, cash in and out, and closing with a cash count (Z report). */
-export function ShiftScreen({ me, can, onShiftChanged }: Props) {
+export function ShiftScreen({ me, can, onShiftChanged, offlineWaiting = 0 }: Props) {
   const currency = me.settings.currency;
   const m = (value: number | null | undefined) => money(value ?? 0, currency);
   const [report, setReport] = useState<ShiftReport | null>(null);
@@ -77,9 +77,17 @@ export function ShiftScreen({ me, can, onShiftChanged }: Props) {
             <Button startIcon={<RefreshRounded />} onClick={() => void load()}>Refresh</Button>
             <Button variant="outlined" startIcon={<ArrowDownwardRounded />} onClick={() => setMovement('CASH_IN')}>Cash in</Button>
             <Button variant="outlined" startIcon={<ArrowUpwardRounded />} onClick={() => setMovement('CASH_OUT')}>Cash out</Button>
-            <Button variant="contained" color="error" startIcon={<LockRounded />} onClick={() => setClosing(true)}>Close shift</Button>
+            <Tooltip title={offlineWaiting > 0 ? 'Sales rung up offline are still waiting to reach the server' : ''}>
+              <span><Button variant="contained" color="error" startIcon={<LockRounded />} disabled={offlineWaiting > 0} onClick={() => setClosing(true)}>Close shift</Button></span>
+            </Tooltip>
           </Stack>
         </Stack>
+        {offlineWaiting > 0 && (
+          <Alert severity="warning" sx={{ mt: 2 }}>
+            {offlineWaiting} sale{offlineWaiting === 1 ? '' : 's'} rung up offline {offlineWaiting === 1 ? 'is' : 'are'} not on the server yet, so the drawer count would be wrong.
+            Close the shift once {offlineWaiting === 1 ? 'it has' : 'they have'} synced.
+          </Alert>
+        )}
       </Paper>
       <ReportCard report={report} currency={currency} />
       <CashMovementDialog type={movement} shift={shift} currency={currency} drawer={report.expectedCash} onClose={() => setMovement(null)}

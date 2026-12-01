@@ -13,7 +13,7 @@ export function ReceiptDialog({ sale, onClose }: { sale: Sale | null; onClose: (
           <DialogContent sx={{ bgcolor: '#F8FAFC' }}>
             <Stack alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
               <CheckCircleRounded sx={{ fontSize: 48, color: 'success.main' }} />
-              <Typography variant="h6" fontWeight={800}>Sale complete</Typography>
+              <Typography variant="h6" fontWeight={800}>{sale.pendingSync ? 'Sale saved offline' : 'Sale complete'}</Typography>
               {sale.changeDue > 0
                 ? <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#166534' }}>Give change {money(sale.changeDue, sale.currency)}</Typography>
                 : <Typography color="text.secondary">{sale.receiptNumber}</Typography>}

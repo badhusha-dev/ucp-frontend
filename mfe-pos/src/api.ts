@@ -3,7 +3,9 @@ import { requestToken } from '@ecommerce/shared-library';
 import type {
   AdminProduct, CatalogAdminApi, CatalogCategory, CatalogImage, SaveResult,
 } from '@ecommerce/shared-library/src/ui/productCatalog';
+import type { CatalogSettings } from '@ecommerce/shared-library/src/ui/businessTypes';
 import { problemMessage, type CatalogItem, type PaymentMethod } from './posModel';
+import { markReachable, markUnreachable } from './connection';
 
 export const POS_API = '/api/pos';
 
@@ -28,8 +30,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<{ body:
   try {
     response = await fetch(url, { ...init, headers });
   } catch {
+    markUnreachable();
     throw new PosApiError(0, null);
   }
+  // A gateway "service unavailable" while the network is up still means the till is effectively offline.
+  if (response.status === 502 || response.status === 503 || response.status === 504) markUnreachable();
+  else markReachable();
   const text = await response.text();
   let body: unknown = text;
   if (text) {
@@ -63,6 +69,15 @@ export interface Settings {
   receiptHeader: string | null;
   receiptFooter: string | null;
   maxCashierDiscountPercent: number;
+  /** The store's UPI ID (name@bank) that the till's QR code pays. */
+  upiVpa?: string | null;
+  upiPayeeName?: string | null;
+  gstEnabled?: boolean | null;
+  gstin?: string | null;
+  legalName?: string | null;
+  storeAddress?: string | null;
+  stateCode?: string | null;
+  restaurantMode?: boolean | null;
 }
 
 export interface Register { id: string; name: string; location: string | null; active: boolean; openShiftId: string | null; openShiftBy: string | null }
@@ -87,9 +102,20 @@ export interface Me {
 export interface SaleLine {
   id: string; lineNo: number; productId: number; sku: string | null; name: string; unitPrice: number; quantity: number;
   lineDiscount: number; lineTotal: number; refundedQuantity: number; refundedAmount: number;
+  hsnCode?: string | null; taxRatePercent?: number | null; taxableAmount?: number | null; taxAmount?: number | null;
+  cgst?: number | null; sgst?: number | null; igst?: number | null;
+  /** Serial number / IMEI of the unit sold, and the prescription seen for a scheduled medicine. */
+  serialNumber?: string | null; prescriptionRef?: string | null;
 }
 
-export interface Payment { method: PaymentMethod; amount: number; reference: string | null }
+export interface Payment { method: PaymentMethod; amount: number; reference: string | null; cardLast4?: string | null; payeeVpa?: string | null }
+
+export interface GstSummaryRow { hsnCode: string | null; taxRatePercent: number; taxableAmount: number; cgst: number; sgst: number; igst: number }
+export interface GstDetails {
+  sellerGstin: string; sellerLegalName: string | null; sellerAddress: string | null; sellerStateCode: string | null; placeOfSupply: string | null;
+  interState: boolean; customerName: string | null; customerGstin: string | null; taxableTotal: number; cgstTotal: number; sgstTotal: number;
+  igstTotal: number; summary: GstSummaryRow[];
+}
 export interface Refund { id: string; refundNumber: string; method: PaymentMethod; amount: number; reason: string; restocked: boolean; createdByEmail: string | null; createdAt: string }
 
 export interface Sale {
@@ -97,14 +123,43 @@ export interface Sale {
   registerId: string; registerName: string; cashierEmail: string | null; currency: string; subtotal: number; discountTotal: number;
   taxRatePercent: number; taxTotal: number; total: number; paidTotal: number; changeDue: number; refundedTotal: number;
   customerNote: string | null; lines: SaleLine[]; payments: Payment[]; refunds: Refund[]; receiptHeader: string | null; receiptFooter: string | null;
+  gst?: GstDetails | null; createdOffline?: boolean; offlineCreatedAt?: string | null; tableOrderId?: string | null; tableName?: string | null;
+  /** Set on a provisional receipt printed while offline; the sale has not reached the server yet. */
+  pendingSync?: boolean; customerName?: string | null;
 }
 
 export interface SaleSummary { id: string; receiptNumber: string; status: Sale['status']; createdAt: string; cashierEmail: string | null; total: number; refundedTotal: number; itemCount: number }
 
-export interface QuoteLine { input: { productId: number; quantity: number }; gross: number; lineDiscount: number; cartDiscountShare: number; taxShare: number; lineTotal: number }
+export interface QuoteLine { input: { productId: number; quantity: number }; gross: number; lineDiscount: number; cartDiscountShare: number; taxShare: number;
+  lineTotal: number; taxableAmount?: number; taxRatePercent?: number }
 export interface Quote {
-  totals: { lines: QuoteLine[]; subtotal: number; lineDiscounts: number; cartDiscount: number; discountTotal: number; taxRatePercent: number; taxTotal: number; total: number };
+  totals: { lines: QuoteLine[]; subtotal: number; lineDiscounts: number; cartDiscount: number; discountTotal: number; taxRatePercent: number; taxTotal: number;
+    total: number; mixedTaxRates?: boolean };
   currency: string; needsDiscountPermission: boolean; needsManager: boolean;
+  /** Priced on this device because the server could not be reached. */
+  offline?: boolean;
+}
+
+export interface ProductTax { productId: number; hsnCode: string | null; taxRatePercent: number | null }
+
+export interface TableOrderSummary { id: string; guests: number; openedAt: string; openedByEmail: string | null; itemCount: number; unsentCount: number }
+export interface DiningTable { id: string; name: string; area: string | null; seats: number; active: boolean; openOrder: TableOrderSummary | null }
+export interface TableOrderLine {
+  id: string; productId: number; sku: string | null; name: string; quantity: number; note: string | null; status: 'NEW' | 'SENT' | 'VOID';
+  kotNumber: string | null; voidReason: string | null; unitPrice: number | null;
+}
+export interface KotLine { name: string; sku: string | null; quantity: number; note: string | null; voided: boolean }
+export interface Kot { id: string; kotNumber: string; status: 'NEW' | 'READY' | 'SERVED'; orderId: string; tableName: string; createdAt: string; createdByEmail: string | null; lines: KotLine[] }
+export interface TableOrder {
+  id: string; tableId: string; tableName: string; status: 'OPEN' | 'SETTLED' | 'CANCELLED'; guests: number; openedAt: string; openedByEmail: string | null;
+  closedAt: string | null; saleId: string | null; lines: TableOrderLine[]; kots: Kot[];
+}
+
+export interface SaleRequest extends CartPricing {
+  payments: { method: PaymentMethod; amount: number; reference?: string; cardLast4?: string }[];
+  customerNote?: string; idempotencyKey: string; allowOutOfStock?: boolean;
+  customerName?: string; customerUserId?: number; customerGstin?: string; placeOfSupply?: string;
+  offlineCreatedAt?: string; expectedTotal?: number; tableOrderId?: string;
 }
 
 export interface Summary {
@@ -116,7 +171,7 @@ export interface Summary {
 export interface StockMove { id: string; productId: number; delta: number; reference: string; status: 'PENDING' | 'DONE' | 'REJECTED'; attempts: number; lastError: string | null; createdAt: string }
 export interface AuditEntry { id: string; actorEmail: string | null; action: string; targetType: string; targetId: string; detail: string | null; createdAt: string }
 
-export interface SaleLineRequest { productId: number; quantity: number; lineDiscount?: number }
+export interface SaleLineRequest { productId: number; quantity: number; lineDiscount?: number; serialNumber?: string; prescriptionRef?: string }
 export interface CartPricing { lines: SaleLineRequest[]; cartDiscountType: 'PERCENT' | 'AMOUNT'; cartDiscountValue: number }
 
 // ---- Calls --------------------------------------------------------------------------------------------------------
@@ -134,8 +189,7 @@ export const posApi = {
   catalog: (search: string, size = 36) => call<CatalogItem[]>(`/catalog${query({ query: search.trim() || undefined, size })}`),
   lookup: (code: string) => call<CatalogItem>(`/catalog/lookup${query({ code: code.trim() })}`),
   quote: (pricing: CartPricing) => call<Quote>('/sales/quote', json('POST', pricing)),
-  sell: (pricing: CartPricing & { payments: { method: PaymentMethod; amount: number; reference?: string }[]; customerNote?: string; idempotencyKey: string; allowOutOfStock?: boolean }) =>
-    call<Sale>('/sales', json('POST', pricing)),
+  sell: (request: SaleRequest) => call<Sale>('/sales', json('POST', request)),
   sales: (params: { from?: string; to?: string; query?: string; shiftId?: string }) =>
     call<SaleSummary[]>(`/sales${query({ ...params, zone, limit: 200 })}`),
   sale: (id: string) => call<Sale>(`/sales/${id}`),
@@ -150,6 +204,24 @@ export const posApi = {
   createRegister: (name: string, location: string) => call<Register>('/registers', json('POST', { name, location })),
   updateRegister: (id: string, patch: { name?: string; location?: string; active?: boolean }) => call<Register>(`/registers/${id}`, json('PUT', patch)),
   audit: () => call<AuditEntry[]>('/audit?limit=100'),
+  productTax: (ids: number[]) => call<ProductTax[]>(`/product-tax${query({ ids: ids.join(',') })}`),
+  saveProductTax: (productId: number, body: { hsnCode: string | null; taxRatePercent: number | null }) =>
+    call<ProductTax>(`/product-tax/${productId}`, json('PUT', body)),
+  tables: () => call<DiningTable[]>('/tables'),
+  createTable: (body: { name: string; area?: string; seats?: number }) => call<DiningTable>('/tables', json('POST', body)),
+  updateTable: (id: string, body: { name?: string; area?: string; seats?: number; active?: boolean }) => call<DiningTable>(`/tables/${id}`, json('PUT', body)),
+  openTableOrder: (tableId: string, guests: number) => call<TableOrder>(`/tables/${tableId}/orders`, json('POST', { guests })),
+  tableOrder: (orderId: string) => call<TableOrder>(`/table-orders/${orderId}`),
+  addTableLine: (orderId: string, productId: number, quantity: number, note?: string) =>
+    call<TableOrder>(`/table-orders/${orderId}/lines`, json('POST', { productId, quantity, note: note || undefined })),
+  updateTableLine: (orderId: string, lineId: string, quantity: number, note?: string | null) =>
+    call<TableOrder>(`/table-orders/${orderId}/lines/${lineId}`, json('PUT', { quantity, note: note || undefined })),
+  removeTableLine: (orderId: string, lineId: string, reason?: string) =>
+    call<TableOrder>(`/table-orders/${orderId}/lines/${lineId}/remove`, json('POST', { reason: reason || undefined })),
+  sendToKitchen: (orderId: string) => call<TableOrder>(`/table-orders/${orderId}/kot`, json('POST', {})),
+  cancelTableOrder: (orderId: string, reason: string) => call<TableOrder>(`/table-orders/${orderId}/cancel`, json('POST', { reason })),
+  kitchen: () => call<Kot[]>('/kots'),
+  setKotStatus: (id: string, status: 'READY' | 'SERVED') => call<Kot>(`/kots/${id}/status`, json('POST', { status })),
 };
 
 /** Products for store managers (pos:manage): the shared product manager, backed by /api/pos/products. */
@@ -158,11 +230,11 @@ export const posCatalogApi: CatalogAdminApi = {
     const data = await call<{ content: AdminProduct[]; totalElements: number }>(`/products${query({ query: text || undefined, status, page, size })}`);
     return { items: data.content ?? [], total: data.totalElements ?? 0 };
   },
-  categories: async () => {
-    const response = await fetch('/api/products/categories');
-    return response.ok ? ((await response.json()) as CatalogCategory[]) : [];
-  },
+  // The store's own categories and the shared ones (managed in Catalog Management); hidden ones are not offered.
+  categories: async () => (await call<CatalogCategory[]>('/products/categories')).filter((category) => category.active !== false),
   images: (id) => call<CatalogImage[]>(`/products/${id}/images`),
+  // The store's business types (set up in Catalog Management), so the editor shows each type's fields.
+  catalogSettings: () => call<CatalogSettings>('/products/catalog-settings'),
   stock: async (ids) => {
     const response = await fetch('/api/stock/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ids) });
     if (!response.ok) return {};

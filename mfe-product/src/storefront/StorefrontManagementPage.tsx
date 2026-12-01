@@ -31,9 +31,14 @@ function CreateStorefront({ onCreated }: { onCreated: () => void }) {
   );
 }
 
-/** "Storefront Management" area of the E-commerce Admin application. Everything shown comes from the storefront API. */
-export default function StorefrontManagementPage() {
-  const user = useSelector((state: RootState) => state.auth.user) as { role?: string; permissions?: string[] } | null;
+/**
+ * Storefront Management, run per client from the Super Admin portal's Client workspace. Everything shown comes from the
+ * storefront API. {@code actingAs}: who is acting (the portal passes the Super Admin's client token role and permissions);
+ * without it the signed-in user from the store is used.
+ */
+export default function StorefrontManagementPage({ actingAs }: { actingAs?: { role?: string; permissions?: string[] } } = {}) {
+  const signedIn = useSelector((state: RootState) => state.auth.user) as { role?: string; permissions?: string[] } | null;
+  const user = actingAs ?? signedIn;
   const can = (permission: string) => hasPermission(user?.role, user?.permissions, permission);
   const screens = visibleScreens(user?.role, user?.permissions);
   const list = useLoad(() => sf.list(), []);

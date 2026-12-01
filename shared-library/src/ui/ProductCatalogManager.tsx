@@ -105,7 +105,7 @@ function CatalogImportDialog({ api, open, onClose, onImported }: { api: CatalogA
       <DialogContent dividers>
         <Typography color="text.secondary" sx={{ mb: 1.5 }}>
           Upload a CSV or Excel (.xlsx) file with one row per product. Rows are matched by <b>id</b> (from an export) or <b>sku</b>: matching products are updated,
-          others are added. Empty cells keep the current value. For variants, add rows with <b>parent_sku</b> set to the product's SKU; they replace that product's variants.
+          others are added. Empty cells keep the current value. A <b>category</b> the catalog doesn't have yet is added for you. For variants, add rows with <b>parent_sku</b> set to the product's SKU; they replace that product's variants.
         </Typography>
         <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
           <Button size="small" startIcon={<DownloadRounded />} onClick={() => void template('xlsx')}>Excel template</Button>
@@ -131,9 +131,15 @@ function CatalogImportDialog({ api, open, onClose, onImported }: { api: CatalogA
               <Chip size="small" color="info" label={`${report.updated} updated`} />
               <Chip size="small" label={`${report.unchanged} unchanged`} />
               {report.variantRows > 0 && <Chip size="small" label={`${report.variantRows} variant rows`} />}
+              {(report.newCategories?.length ?? 0) > 0 && <Chip size="small" color="secondary" label={`${report.newCategories!.length} new categor${report.newCategories!.length === 1 ? 'y' : 'ies'}`} />}
               {report.errorRows > 0 && <Chip size="small" color="error" label={`${report.errorRows} with problems`} />}
             </Stack>
             {report.warnings.map((w) => <Alert key={w} severity="warning" sx={{ mb: 1, py: 0 }}>{w}</Alert>)}
+            {(report.newCategories?.length ?? 0) > 0 && (
+              <Alert severity="info" sx={{ mb: 1, py: 0 }}>
+                {report.committed ? 'Added categories: ' : 'These categories will be added: '}{report.newCategories!.join(', ')}
+              </Alert>
+            )}
             <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 340 }}>
               <Table size="small" stickyHeader aria-label="Rows in the file">
                 <TableHead><TableRow><TableCell>Line</TableCell><TableCell>SKU</TableCell><TableCell>Product</TableCell><TableCell>Result</TableCell><TableCell>Problem</TableCell></TableRow></TableHead>
@@ -469,7 +475,7 @@ export function ProductCatalogManager({ api, canManage, canManageStock, currency
 
       {api.importCatalog && (
         <CatalogImportDialog api={api} open={importOpen} onClose={() => setImportOpen(false)}
-          onImported={(report) => { setImportOpen(false); setNotice({ text: importHeadline(report), severity: report.warnings.length ? 'warning' : 'success' }); void load(); }} />
+          onImported={(report) => { setImportOpen(false); setNotice({ text: importHeadline(report), severity: report.warnings.length ? 'warning' : 'success' }); if (report.newCategories?.length) loadCategories(); void load(); }} />
       )}
 
       <Dialog open={bulkConfirm} onClose={bulkBusy ? undefined : () => setBulkConfirm(false)} maxWidth="xs" fullWidth>

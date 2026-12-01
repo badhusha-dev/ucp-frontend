@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Paper, Select, Stack, Tab, Tabs, TextField, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Paper, Select, Stack, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { DataTable, Loading, StatusChip, money, slaChip, useLoad, useNotice, when } from './common';
 import { orderApi } from './controlApi';
@@ -86,7 +86,7 @@ export default function OrderDetails({ orderId, can, onBack }: Props) {
       {tab === 'overview' && <Overview d={d} />}
       {tab === 'timeline' && <Timeline orderId={orderId} />}
       {tab === 'fulfillment' && <FulfillmentTab orderId={orderId} can={can} onChanged={() => { void details.reload(); }} />}
-      {tab === 'payment' && <PaymentTab d={d} />}
+      {tab === 'payment' && <PaymentTab d={d} orderId={orderId} can={can} onChanged={() => { void details.reload(); }} />}
       {tab === 'customer' && <CustomerTab d={d} />}
       {tab === 'notes' && <NotesTab orderId={orderId} initial={d.notes ?? []} can={can} />}
       {tab === 'audit' && <AuditTab orderId={orderId} can={can} />}
@@ -197,11 +197,29 @@ function FulfillmentTab({ orderId, can, onChanged }: { orderId: number; can: (p:
   );
 }
 
-function PaymentTab({ d }: { d: Row }) {
+function PaymentTab({ d, orderId, can, onChanged }: { d: Row; orderId: number; can: (p: string) => boolean; onChanged: () => void }) {
   const p = d.payment as Row;
+  const { run, view } = useNotice();
+  const offline = ['COD', 'UPI', 'BANK_TRANSFER'].includes(String(p.method ?? ''));
+  const canConfirm = offline && p.status !== 'PAID' && can('order:process');
+  const label = p.method === 'COD' ? 'cash' : p.method === 'UPI' ? 'UPI payment' : 'bank transfer';
   return (
     <Stack spacing={2}>
-      <Alert severity="info">Payment and refund state is reported by the Payment/Accounting domain. Administrators cannot mark an order paid or refunded here.</Alert>
+      {view}
+      {offline
+        ? <Alert severity={p.status === 'PAID' ? 'success' : 'warning'}>{p.status === 'PAID' ? 'Payment received.' : p.method === 'COD'
+            ? 'Cash on delivery: mark the payment received once the courier or counter collects it.'
+            : `Check that the ${label}${p.reference ? ` (reference ${p.reference})` : ''} reached the store's account, then mark it received.`}</Alert>
+        : <Alert severity="info">Online payments are confirmed by Razorpay (signature check and webhook). Staff cannot mark them paid by hand.</Alert>}
+      {canConfirm && (
+        <Box>
+          <Button variant="contained" onClick={() => {
+            const ref = window.prompt(`Payment reference for the ${label} (optional)`, String(p.reference ?? ''));
+            if (ref === null) return;
+            void run(() => orderApi.paymentReceived(orderId, ref.trim()), 'Payment recorded. The order is now paid.', onChanged);
+          }}>Mark {label} received</Button>
+        </Box>
+      )}
       <Paper variant="outlined" sx={{ p: 2 }}>
         {([['Payment status', p.status], ['Method', p.method ?? '—'], ['Transaction reference', p.reference ?? '—'], ['Payment events', p.attempts], ['Refund status', p.refundStatus], ['Refund reference', p.refundReference ?? '—']] as [string, unknown][]).map(([k, v]) => (
           <Stack key={k} direction="row" sx={{ py: 0.3 }}><Typography variant="body2" color="text.secondary" sx={{ width: 180 }}>{k}</Typography><Typography variant="body2">{String(v)}</Typography></Stack>

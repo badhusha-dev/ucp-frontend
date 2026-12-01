@@ -49,8 +49,8 @@ export const opsApi = {
   adjustments: () => get(`${INV}/adjustments`),
   requestAdjustment: (b: unknown) => post(`${INV}/adjustments`, b),
   decideAdjustment: (id: number, approve: boolean) => post(`${INV}/adjustments/${id}/${approve ? 'approve' : 'reject'}`),
-  reservations: () => get('/api/inventory/reservations'),
-  movements: () => get('/api/inventory/movements'),
+  reservations: () => get('/api/inventory/admin/reservations'),
+  movements: () => get('/api/inventory/admin/movements'),
   exportCsvUrl: `${INV}/export`,
   exportCsv: async () => (await axios.get<string>(`${INV}/export`, { ...headers(), responseType: 'text' })).data,
 };

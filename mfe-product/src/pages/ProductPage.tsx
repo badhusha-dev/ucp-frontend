@@ -68,6 +68,20 @@ import type { ShopperPreferences, StorefrontLocalization } from '@ecommerce/shar
 import type { ActiveStorefront, AppDispatch, RootState } from '@ecommerce/shared-library';
 import { useDispatch, useSelector } from 'react-redux';
 import axios from 'axios';
+import { FOOD_MARK_COLORS, foodMark } from '@ecommerce/shared-library/src/ui/businessTypes';
+
+/** The green / red / brown square-with-dot mark Indian food packs carry. */
+function FoodMarkBadge({ attributes, size = 14 }: { attributes?: Record<string, unknown> | null; size?: number }) {
+  const mark = foodMark(attributes);
+  if (!mark) return null;
+  const color = FOOD_MARK_COLORS[mark];
+  return (
+    <Box component="span" role="img" aria-label={String(attributes?.food_type)} title={String(attributes?.food_type)}
+      sx={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, border: `2px solid ${color}`, borderRadius: '3px', mr: 0.75, verticalAlign: 'middle', flexShrink: 0 }}>
+      <Box component="span" sx={{ width: size * 0.4, height: size * 0.4, borderRadius: '50%', bgcolor: color }} />
+    </Box>
+  );
+}
 
 axios.interceptors.request.use((config) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jwt_token') : null;
@@ -120,6 +134,10 @@ interface Product {
   imageUrl?: string;
   badge?: string;
   originalPrice?: number;
+  /** Business-type fields shoppers see, e.g. veg / non-veg, fabric, warranty. */
+  attributes?: Record<string, unknown> | null;
+  specs?: { key: string; label: string; value: string }[];
+  saleUnit?: string | null;
 }
 
 const CURATED_IMAGES = [
@@ -264,8 +282,9 @@ export default function ProductPage() {
   };
 
   const loadCategories = () => {
-    axios
-      .get('/api/products/categories')
+    // The storefront's own categories with the shared ones (the server maps the slug to its client).
+    resolveActiveStorefront(window.location, window.sessionStorage)
+      .then((active) => axios.get('/api/products/categories', { params: storefrontParams(active) }))
       .then((res) => {
         if (Array.isArray(res.data) && res.data.length > 0) {
           const catNames = ['All', ...res.data.map((c: ProductCategory) => c.name)];
@@ -343,8 +362,10 @@ export default function ProductPage() {
       .get(`/api/products/${product.id}/variants`)
       .then((res) => {
         if (Array.isArray(res.data)) {
-          const stockQuantity = product.stockQuantity;
-          const variants = res.data.map((variant: ProductVariant) => ({ ...variant, stockQuantity }));
+          // A variant can sell no more than its own count, nor more than the product has in stock overall.
+          const productStock = Number(product.stockQuantity ?? 0);
+          const variants = res.data.map((variant: ProductVariant) => ({ ...variant,
+            stockQuantity: Math.max(0, Math.min(Number(variant.stockQuantity ?? productStock), productStock)) }));
           setQuickViewVariants(variants);
           if (variants.length > 0) setSelectedVariant(variants[0]);
         }
@@ -901,7 +922,7 @@ export default function ProductPage() {
                           height: '2.7em',
                         }}
                       >
-                        {product.name}
+                        <FoodMarkBadge attributes={product.attributes} size={13} />{product.name}
                       </Typography>
 
                       <Typography
@@ -1243,7 +1264,7 @@ export default function ProductPage() {
                       sx={{ bgcolor: '#EEF2FF', color: '#4F46E5', fontWeight: 700, mb: 1 }}
                     />
                     <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A', mb: 1 }}>
-                      {quickViewProduct.name}
+                      <FoodMarkBadge attributes={quickViewProduct.attributes} size={16} />{quickViewProduct.name}
                     </Typography>
 
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
@@ -1258,6 +1279,9 @@ export default function ProductPage() {
 
                     <Typography variant="h4" sx={{ fontWeight: 800, color: '#4F46E5', mb: 2 }}>
                       {money(selectedVariant ? selectedVariant.finalPrice : quickViewProduct.price)}
+                      {quickViewProduct.saleUnit && quickViewProduct.saleUnit !== 'piece' && (
+                        <Typography component="span" variant="body1" sx={{ color: '#64748B', fontWeight: 600, ml: 1 }}>per {quickViewProduct.saleUnit}</Typography>
+                      )}
                     </Typography>
 
                     {/* Multi-attribute Variants Selector */}
@@ -1289,6 +1313,19 @@ export default function ProductPage() {
                     <Typography variant="body2" sx={{ color: '#475569', lineHeight: 1.6, mb: 3 }}>
                       {quickViewProduct.description}
                     </Typography>
+
+                    {/* Product details from the business type (fabric, warranty, net quantity ...) */}
+                    {(quickViewProduct.specs?.filter((spec) => spec.key !== 'food_type').length ?? 0) > 0 && (
+                      <Box component="dl" aria-label="Product details" sx={{ m: 0, mb: 3, display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', columnGap: 2, rowGap: 0.75,
+                        p: 1.5, borderRadius: 2, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                        {quickViewProduct.specs!.filter((spec) => spec.key !== 'food_type').map((spec) => (
+                          <React.Fragment key={spec.key}>
+                            <Typography component="dt" variant="body2" sx={{ color: '#64748B', fontWeight: 600 }}>{spec.label}</Typography>
+                            <Typography component="dd" variant="body2" sx={{ m: 0, color: '#0F172A', whiteSpace: 'pre-line' }}>{spec.value}</Typography>
+                          </React.Fragment>
+                        ))}
+                      </Box>
+                    )}
 
                     {/* Quantity Stepper */}
                     <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 3 }}>

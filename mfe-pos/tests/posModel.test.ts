@@ -51,7 +51,7 @@ describe('payments', () => {
     assert.equal(short.remaining, 65.5);
     assert.equal(short.canComplete, false);
     const card = paymentState(10, [{ method: 'CARD', amount: 12 }]);
-    assert.equal(card.problem, 'Card and other payments cannot be more than the total.');
+    assert.equal(card.problem, 'Card, UPI and other payments cannot be more than the total.');
     assert.equal(paymentState(0, []).canComplete, true);
   });
 });

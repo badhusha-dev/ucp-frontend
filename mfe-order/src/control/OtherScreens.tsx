@@ -5,6 +5,7 @@ import { orderApi } from './controlApi';
 import type { Row } from './controlApi';
 import { DASHBOARD_SECTIONS, dashboardTileTone, exceptionTone, formatMinutes } from './controlModel';
 import { KpiCard } from '@ecommerce/shared-library/src/ui/KpiCard';
+import { CheckoutSettingsPanel } from './CheckoutSettingsPanel';
 import { formatCount } from '@ecommerce/shared-library/src/ui/format';
 
 // ---- dashboard ----------------------------------------------------------------------------------------------------------------
@@ -160,6 +161,16 @@ export function ReportsScreen() {
 }
 
 export function SettingsScreen({ can }: { can: (p: string) => boolean }) {
+  return (
+    <Stack spacing={3}>
+      <CheckoutSettingsPanel can={can} />
+      <Typography variant="h6" sx={{ fontWeight: 800 }}>Order workflow</Typography>
+      <WorkflowSettings can={can} />
+    </Stack>
+  );
+}
+
+function WorkflowSettings({ can }: { can: (p: string) => boolean }) {
   const s = useLoad(() => orderApi.settings(), []);
   const [draft, setDraft] = useState<Row | null>(null);
   const { run, view } = useNotice();

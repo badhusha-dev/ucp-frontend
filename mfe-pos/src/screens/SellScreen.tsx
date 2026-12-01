@@ -4,25 +4,39 @@ import {
   LinearProgress, Paper, Snackbar, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import {
-  AddRounded, DeleteOutlineRounded, Inventory2Outlined, LocalOfferOutlined, QrCodeScannerRounded, RemoveRounded, SearchRounded,
-  ShoppingCartOutlined, WarningAmberRounded,
+  AddRounded, CloudOffRounded, DeleteOutlineRounded, Inventory2Outlined, LocalOfferOutlined, QrCodeScannerRounded, RemoveRounded, SearchRounded,
+  ShoppingCartOutlined, TableRestaurantRounded, WarningAmberRounded,
 } from '@mui/icons-material';
-import { PosApiError, newIdempotencyKey, posApi, type CartPricing, type Me, type Quote, type Sale } from '../api';
+import { PosApiError, newIdempotencyKey, posApi, type CartPricing, type Me, type Quote, type Sale, type SaleRequest, type TableOrder } from '../api';
 import {
-  addToCart, itemCount, linesSubtotal, looksLikeCode, parseAmount, round2, setLineDiscount, setQuantity, stockShortage, stockWarnings,
-  type CartLine, type CatalogItem, type Shortage, type TenderLine,
+  addToCart, billLines, cartDetailProblem, itemCount, linesSubtotal, looksLikeCode, parseAmount, priceCart, round2, saleLineRequests, searchCachedProducts,
+  serialLabel, setLineDiscount, setPrescription, setQuantity, setSerial, tileHighlights,
+  stockShortage, stockWarnings, type CartLine, type CatalogItem, type Shortage, type TenderLine,
 } from '../posModel';
+import { localQuote, offlineRequest, provisionalSale, type CustomerDetails } from '../offlineModel';
+import { cacheProducts, cachedProducts, enqueueSale } from '../offline';
+import { useOnline } from '../connection';
 import { money } from '../format';
 import { PaymentDialog } from '../components/PaymentDialog';
 import { ReceiptDialog } from '../components/ReceiptDialog';
 
-interface Props { me: Me; can: (permission: string) => boolean; onSaleCompleted: () => void }
+interface Props {
+  me: Me; can: (permission: string) => boolean; onSaleCompleted: () => void;
+  /** A restaurant table's order to bill: its items become the cart (they cannot be edited here). */
+  billOrder?: TableOrder | null;
+  onBillDone?: (settled: boolean) => void;
+}
+
+/** No answer, or the gateway says the service is down: the till carries on offline. */
+const unreachable = (cause: unknown) => cause instanceof PosApiError && [0, 502, 503, 504].includes(cause.status);
 
 // The till fits the window under the shell header, the session bar and the POS tabs, so Charge is always on screen.
 const TILL_HEIGHT = 'max(540px, calc(100vh - 340px))';
 
 /** The till: find products (search or scan), build the cart, price it on the server, take payment, give a receipt. */
-export function SellScreen({ me, can, onSaleCompleted }: Props) {
+export function SellScreen({ me, can, onSaleCompleted, billOrder = null, onBillDone }: Props) {
+  const online = useOnline();
+  const locked = !!billOrder;
   const currency = me.settings.currency;
   const m = (value: number) => money(value, currency);
   const canDiscount = can('pos:discount') || can('pos:manage');
@@ -43,17 +57,26 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
   const [payError, setPayError] = useState('');
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [shortage, setShortage] = useState<{ items: Shortage[]; canOverride: boolean } | null>(null);
-  const [pending, setPending] = useState<{ tenders: TenderLine[]; note: string; key: string } | null>(null);
+  const [pending, setPending] = useState<{ tenders: TenderLine[]; note: string; customer: CustomerDetails; key: string } | null>(null);
+  const [offlineCatalog, setOfflineCatalog] = useState(false);
+
+  // A table bill: the order's items are the cart.
+  useEffect(() => {
+    if (billOrder) { setCart(billLines(billOrder.lines)); setDiscountText(''); }
+  }, [billOrder]);
   const [toast, setToast] = useState('');
   const [editingDiscount, setEditingDiscount] = useState<number | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const discountValue = canDiscount ? parseAmount(discountText || '0') : 0;
+  // Priced without serials / prescriptions so typing them does not re-price; the sale request adds them.
+  const pricingKey = JSON.stringify(saleLineRequests(cart, false));
   const pricing: CartPricing = useMemo(() => ({
-    lines: cart.map((line) => ({ productId: line.productId, quantity: line.quantity, ...(line.lineDiscount > 0 ? { lineDiscount: line.lineDiscount } : {}) })),
+    lines: JSON.parse(pricingKey) as CartPricing['lines'],
     cartDiscountType: discountType,
     cartDiscountValue: Number.isFinite(discountValue) && discountValue > 0 ? discountValue : 0,
-  }), [cart, discountType, discountValue]);
+  }), [pricingKey, discountType, discountValue]);
+  const detailProblem = cartDetailProblem(cart);
 
   // Product search (debounced).
   useEffect(() => {
@@ -61,31 +84,50 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
     setLoadingProducts(true);
     const timer = window.setTimeout(() => {
       posApi.catalog(search)
-        .then((items) => { if (active) { setProducts(items); setCatalogError(''); } })
-        .catch((cause: unknown) => { if (active) setCatalogError(cause instanceof Error ? cause.message : 'Products could not be loaded.'); })
+        .then((items) => { if (active) { setProducts(items); setCatalogError(''); setOfflineCatalog(false); cacheProducts(me.tenantId, items); } })
+        .catch((cause: unknown) => {
+          if (!active) return;
+          if (unreachable(cause)) {
+            // Offline: search the products this till has seen before.
+            setProducts(searchCachedProducts(cachedProducts(me.tenantId), search));
+            setOfflineCatalog(true);
+            setCatalogError('');
+          } else setCatalogError(cause instanceof Error ? cause.message : 'Products could not be loaded.');
+        })
         .finally(() => { if (active) setLoadingProducts(false); });
     }, search ? 250 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [search]);
+  }, [search, me.tenantId, online]);
 
   // Server price for the cart (debounced): discounts, tax and totals exactly as the sale will be saved.
   useEffect(() => {
     if (cart.length === 0) { setQuote(null); setQuoteError(''); return; }
     let active = true;
     setQuoting(true);
+    const priceHere = () => {
+      try { setQuote(localQuote(cart, pricing.cartDiscountType, pricing.cartDiscountValue, me)); setQuoteError(''); }
+      catch (cause) { setQuote(null); setQuoteError(cause instanceof Error ? cause.message : 'The cart could not be priced.'); }
+    };
     const timer = window.setTimeout(() => {
+      if (!online && !locked) { priceHere(); setQuoting(false); return; }
       posApi.quote(pricing)
         .then((result) => { if (active) { setQuote(result); setQuoteError(''); } })
-        .catch((cause: unknown) => { if (active) { setQuote(null); setQuoteError(cause instanceof Error ? cause.message : 'The cart could not be priced.'); } })
+        .catch((cause: unknown) => {
+          if (!active) return;
+          if (unreachable(cause) && !locked) priceHere();
+          else { setQuote(null); setQuoteError(cause instanceof Error ? cause.message : 'The cart could not be priced.'); }
+        })
         .finally(() => { if (active) setQuoting(false); });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [pricing, cart.length]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pricing, me, online, locked]);
 
   const add = useCallback((item: CatalogItem) => {
+    if (locked) { setToast('This is a table bill. Add items to the table\u2019s order in Tables.'); return; }
     setCart((current) => addToCart(current, item));
     setToast(`Added ${item.name}`);
-  }, []);
+  }, [locked]);
 
   const submitSearch = async () => {
     const text = search.trim();
@@ -96,6 +138,13 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
         setSearch('');
         return;
       } catch (cause) {
+        if (unreachable(cause)) {
+          const code = text.toLowerCase();
+          const hit = cachedProducts(me.tenantId).find((i) => (i.sku ?? '').toLowerCase() === code || String(i.id) === code);
+          if (hit) { add(hit); setSearch(''); return; }
+          setToast(`${text} is not among the products saved on this till for offline use.`);
+          return;
+        }
         if (!(cause instanceof PosApiError && cause.status === 404)) { setToast(cause instanceof Error ? cause.message : 'Lookup failed.'); return; }
       }
     }
@@ -104,7 +153,7 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
   };
 
   const total = quote?.totals.total ?? null;
-  const canCharge = cart.length > 0 && !!quote && !quoting && !quoteError;
+  const canCharge = cart.length > 0 && !!quote && !quoting && !quoteError && !detailProblem;
 
   const openPayment = useCallback(() => { if (canCharge) { setPayError(''); setPaying(true); } }, [canCharge]);
 
@@ -118,22 +167,45 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [openPayment]);
 
-  const completeSale = async (tenders: TenderLine[], note: string, key: string, allowOutOfStock = false) => {
+  const finished = (sale: Sale) => {
+    setPaying(false);
+    setShortage(null);
+    setPending(null);
+    setCart([]);
+    setDiscountText('');
+    setReceipt(sale);
+    onSaleCompleted();
+    if (billOrder) onBillDone?.(true);
+  };
+
+  /** Keeps the sale on this till and gives the customer a provisional receipt; it is sent when the server is back. */
+  const saveOffline = (request: SaleRequest, tenders: TenderLine[], note: string, customer: CustomerDetails) => {
+    const priced = priceCart(cart, pricing.cartDiscountType, pricing.cartDiscountValue, Number(me.settings.taxRatePercent));
+    const expected = quote?.totals.total ?? priced.total;
+    const now = new Date();
+    const receipt = provisionalSale({ key: request.idempotencyKey, me, cart, priced, tenders, note, customer, now });
+    const saved = enqueueSale(me.tenantId, { key: request.idempotencyKey, createdAt: now.toISOString(), status: 'PENDING', attempts: 0,
+      request: offlineRequest(request, expected, now) as unknown as Record<string, unknown>,
+      receipt: receipt as unknown as Record<string, unknown> });
+    if (!saved) { setPayError('This till\u2019s storage is full, so the sale could not be saved offline. Take the payment again when online.'); return; }
+    finished(receipt);
+  };
+
+  const completeSale = async (tenders: TenderLine[], note: string, customer: CustomerDetails, key: string, allowOutOfStock = false) => {
     setSaving(true);
     setPayError('');
+    const request: SaleRequest = { ...pricing, lines: saleLineRequests(cart), idempotencyKey: key, allowOutOfStock,
+      payments: tenders.map((t) => ({ method: t.method, amount: t.amount, reference: t.reference, cardLast4: t.cardLast4 })),
+      customerNote: note || undefined, customerName: customer.name, customerUserId: customer.customerUserId, customerGstin: customer.gstin, placeOfSupply: customer.placeOfSupply,
+      tableOrderId: billOrder?.id };
     try {
-      const sale = await posApi.sell({ ...pricing, payments: tenders.map((t) => ({ method: t.method, amount: t.amount, reference: t.reference })),
-        customerNote: note || undefined, idempotencyKey: key, allowOutOfStock });
-      setPaying(false);
-      setShortage(null);
-      setPending(null);
-      setCart([]);
-      setDiscountText('');
-      setReceipt(sale);
-      onSaleCompleted();
+      if (quote?.offline && !locked) { saveOffline(request, tenders, note, customer); return; }
+      finished(await posApi.sell(request));
     } catch (cause) {
       const short = cause instanceof PosApiError ? stockShortage(cause.body) : null;
-      if (short) { setPending({ tenders, note, key }); setShortage(short); }
+      if (short) { setPending({ tenders, note, customer, key }); setShortage(short); }
+      else if (unreachable(cause) && !locked) saveOffline(request, tenders, note, customer);
+      else if (unreachable(cause)) setPayError('Table bills need a connection to the server. Try again when the till is back online.');
       else setPayError(cause instanceof Error ? cause.message : 'The sale could not be saved.');
     } finally {
       setSaving(false);
@@ -142,8 +214,9 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
 
   const warnings = stockWarnings(cart);
   const lineTotal = (productId: number, fallback: number) => {
-    const line = quote?.totals.lines.find((l) => l.input.productId === productId);
-    return line ? line.lineTotal : fallback;
+    // A serial-tracked product is priced as one line per unit: add them up.
+    const lines = quote?.totals.lines.filter((l) => l.input.productId === productId) ?? [];
+    return lines.length ? round2(lines.reduce((sum, l) => sum + l.lineTotal, 0)) : fallback;
   };
 
   return (
@@ -159,6 +232,11 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
             sx: { fontSize: 18, borderRadius: 3, bgcolor: '#F8FAFC' },
           }} />
         <Box sx={{ height: 4, mt: 1 }}>{loadingProducts && <LinearProgress />}</Box>
+        {offlineCatalog && (
+          <Alert severity="warning" icon={<CloudOffRounded />} sx={{ mt: 1, py: 0 }}>
+            Offline: showing products saved on this till. Sales are kept here and sent when the connection is back.
+          </Alert>
+        )}
         {catalogError && <Alert severity="error" sx={{ mt: 1 }}>{catalogError}</Alert>}
         {!loadingProducts && !catalogError && products.length === 0 && (
           <Stack alignItems="center" spacing={1} sx={{ py: 8, color: 'text.secondary' }}>
@@ -186,11 +264,25 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
                       ? <Box component="img" src={item.imageUrl} alt="" loading="lazy" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                       : <Inventory2Outlined sx={{ color: '#CBD5E1', fontSize: 36 }} />}
                   </Box>
-                  <Typography fontWeight={700} sx={{ lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.name}</Typography>
+                  <Typography fontWeight={700} sx={{ lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {item.highlights?.['Veg / non-veg'] && (() => {
+                      const mark = item.highlights['Veg / non-veg'].toLowerCase();
+                      const color = mark === 'veg' ? '#15803D' : mark === 'egg' ? '#B45309' : '#B91C1C';
+                      return <Box component="span" role="img" aria-label={item.highlights['Veg / non-veg']} title={item.highlights['Veg / non-veg']}
+                        sx={{ display: 'inline-grid', placeItems: 'center', width: 13, height: 13, border: `2px solid ${color}`, borderRadius: '3px', mr: 0.5, verticalAlign: '-1px' }}>
+                        <Box component="span" sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: color }} /></Box>;
+                    })()}
+                    {item.name}
+                  </Typography>
                   <Typography variant="caption" color="text.secondary" noWrap>{item.sku || `#${item.id}`}{item.category ? ` · ${item.category}` : ''}</Typography>
+                  {(tileHighlights(item) || item.serialRequired || item.prescriptionRequired) && (
+                    <Typography variant="caption" color="text.secondary" noWrap title={Object.entries(item.highlights ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n')}>
+                      {[tileHighlights(item), item.serialRequired ? (item.productType === 'MOBILES' ? 'IMEI' : 'Serial') : '', item.prescriptionRequired ? 'Rx' : ''].filter(Boolean).join(' · ')}
+                    </Typography>
+                  )}
                   <Box sx={{ flexGrow: 1 }} />
                   <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-                    <Typography fontWeight={800} color="primary.main">{m(Number(item.price))}</Typography>
+                    <Typography fontWeight={800} color="primary.main">{m(Number(item.price))}{item.unit && item.unit !== 'piece' ? <Typography component="span" variant="caption" color="text.secondary"> /{item.unit}</Typography> : null}</Typography>
                     {out && <Chip size="small" color="error" label="Out" />}
                     {low && <Chip size="small" color="warning" variant="outlined" label={`${available} left`} />}
                   </Stack>
@@ -210,8 +302,14 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
             <Typography fontWeight={800}>Current sale</Typography>
             {cart.length > 0 && <Chip size="small" label={`${itemCount(cart)} item${itemCount(cart) === 1 ? '' : 's'}`} />}
           </Stack>
-          {cart.length > 0 && <Button size="small" color="inherit" onClick={() => setConfirmClear(true)}>Clear</Button>}
+          {cart.length > 0 && !locked && <Button size="small" color="inherit" onClick={() => setConfirmClear(true)}>Clear</Button>}
+          {locked && <Button size="small" color="inherit" onClick={() => { setCart([]); onBillDone?.(false); }}>Cancel bill</Button>}
         </Stack>
+        {billOrder && (
+          <Alert severity="info" icon={<TableRestaurantRounded />} sx={{ borderRadius: 0, py: 0 }}>
+            Bill for <strong>{billOrder.tableName}</strong> ({billOrder.guests} guest{billOrder.guests === 1 ? '' : 's'}). Items come from the table&rsquo;s order.
+          </Alert>
+        )}
 
         <Box sx={{ flexGrow: 1, overflowY: 'auto', px: 1, py: 1 }}>
           {cart.length === 0 && (
@@ -237,7 +335,7 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
                     {line.lineDiscount > 0 && <Typography variant="caption" color="success.main">−{m(line.lineDiscount)} off</Typography>}
                   </Box>
                 </Stack>
-                <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.75 }}>
+                <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.75, display: locked ? 'none' : 'flex' }}>
                   <IconButton size="small" aria-label={`One less ${line.name}`} onClick={() => setCart((c) => setQuantity(c, line.productId, line.quantity - 1))}
                     sx={{ border: '1px solid', borderColor: 'divider' }}><RemoveRounded fontSize="small" /></IconButton>
                   <TextField value={line.quantity} size="small" inputMode="numeric" aria-label={`Quantity of ${line.name}`}
@@ -256,6 +354,19 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
                     <DeleteOutlineRounded fontSize="small" />
                   </IconButton>
                 </Stack>
+                {line.serialRequired && !locked && (
+                  <Box sx={{ mt: 1, display: 'grid', gap: 0.75, gridTemplateColumns: line.quantity > 1 ? '1fr 1fr' : '1fr' }}>
+                    {Array.from({ length: line.quantity }).map((_, i) => (
+                      <TextField key={i} size="small" label={`${serialLabel(line)}${line.quantity > 1 ? ` ${i + 1}` : ''}`} value={line.serials?.[i] ?? ''} required
+                        onChange={(e) => setCart((c) => setSerial(c, line.productId, i, e.target.value))} inputProps={{ maxLength: 64, 'aria-label': `${serialLabel(line)} ${i + 1} of ${line.name}` }}
+                        placeholder={line.productType === 'MOBILES' ? '15 digits' : 'Scan or type'} />
+                    ))}
+                  </Box>
+                )}
+                {line.prescriptionRequired && !locked && (
+                  <TextField size="small" fullWidth required sx={{ mt: 1 }} label="Prescription seen (doctor, Rx no.)" value={line.prescriptionRef ?? ''}
+                    onChange={(e) => setCart((c) => setPrescription(c, line.productId, e.target.value))} inputProps={{ maxLength: 120 }} />
+                )}
                 {editingDiscount === line.productId && (
                   <TextField size="small" fullWidth autoFocus sx={{ mt: 1 }} label={`Line discount (max ${m(gross)})`} defaultValue={line.lineDiscount || ''}
                     inputMode="decimal" InputProps={{ startAdornment: <InputAdornment position="start">{currency}</InputAdornment> }}
@@ -291,7 +402,8 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
           <Stack spacing={0.5}>
             <Row label="Subtotal" value={quote ? m(quote.totals.subtotal) : m(linesSubtotal(cart) + cart.reduce((s, l) => s + l.lineDiscount, 0))} />
             {quote && quote.totals.discountTotal > 0 && <Row label="Discounts" value={`−${m(quote.totals.discountTotal)}`} tone="success.main" />}
-            <Row label={`Tax${quote ? ` (${Number(quote.totals.taxRatePercent)}%)` : ''}`} value={quote ? m(quote.totals.taxTotal) : '—'} />
+            <Row label={`Tax${quote && !quote.totals.mixedTaxRates ? ` (${Number(quote.totals.taxRatePercent)}%)` : ''}`} value={quote ? m(quote.totals.taxTotal) : '—'} />
+            {quote?.offline && <Typography variant="caption" color="warning.main">Priced on this till (offline)</Typography>}
           </Stack>
           <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mt: 1, mb: 1.5 }}>
             <Typography fontWeight={800} fontSize={18}>Total</Typography>
@@ -304,12 +416,14 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
             sx={{ minHeight: 58, fontSize: 18, fontWeight: 800, borderRadius: 3 }}>
             {cart.length === 0 ? 'Add items to charge' : `Charge ${total === null ? '' : m(total)}`}
           </Button>
+          {cart.length > 0 && detailProblem && <Typography variant="caption" color="warning.main" role="status" sx={{ display: 'block', textAlign: 'center', mt: 1 }}>{detailProblem}</Typography>}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 1 }}>F2 search · F9 charge</Typography>
         </Box>
       </Paper>
 
-      <PaymentDialog open={paying} due={total ?? 0} currency={currency} busy={saving} error={payError} onClose={() => setPaying(false)}
-        onComplete={(tenders, note) => void completeSale(tenders, note, newIdempotencyKey())} />
+      <PaymentDialog open={paying} due={total ?? 0} currency={currency} settings={me.settings} busy={saving} error={payError}
+        offline={!!quote?.offline || (!online && !locked)} onClose={() => setPaying(false)}
+        onComplete={(tenders, note, customer) => void completeSale(tenders, note, customer, newIdempotencyKey())} />
 
       <Dialog open={!!shortage} onClose={() => setShortage(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Not enough stock</DialogTitle>
@@ -331,7 +445,7 @@ export function SellScreen({ me, can, onSaleCompleted }: Props) {
         <DialogActions>
           <Button onClick={() => setShortage(null)}>Change the cart</Button>
           {shortage?.canOverride && pending && (
-            <Button variant="contained" color="warning" disabled={saving} onClick={() => void completeSale(pending.tenders, pending.note, pending.key, true)}>
+            <Button variant="contained" color="warning" disabled={saving} onClick={() => void completeSale(pending.tenders, pending.note, pending.customer, pending.key, true)}>
               Sell anyway
             </Button>
           )}

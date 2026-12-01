@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  describeChange, holds, humanize, isAccountId, prettyJson, queryString, relativeTime, sectionsFor, statusTone, toCsv, truncate,
+  actingAsFromClaims, describeChange, holds, WORKSPACE_TABS, workspaceOpenError, humanize, isAccountId, prettyJson, queryString, relativeTime, sectionsFor, statusTone, toCsv, truncate,
 } from '../src/adminModel.ts';
 
 describe('sectionsFor', () => {
   it('shows every section to the Super Admin wildcard', () => {
-    assert.deepEqual(sectionsFor(['*']).map((s) => s.key), ['clients', 'health', 'users', 'notifications', 'audit']);
+    assert.deepEqual(sectionsFor(['*']).map((s) => s.key), ['clients', 'workspace', 'health', 'users', 'notifications', 'audit']);
   });
 
   it('shows delegated roles only what their permissions open', () => {
@@ -94,5 +94,22 @@ describe('payload helpers', () => {
     assert.equal(truncate('a\n  b', 10), 'a b');
     assert.equal(truncate('abcdefghijkl', 5), 'abcd…');
     assert.equal(truncate(undefined), '');
+  });
+});
+
+describe('client workspace', () => {
+  it('lists the five screens moved out of the client app', () => {
+    assert.deepEqual(WORKSPACE_TABS.map((t) => t.key), ['storefront', 'business', 'currency', 'team', 'errors']);
+  });
+  it('acts with the role and permissions in the client token', () => {
+    assert.deepEqual(actingAsFromClaims({ tenant_role: 'SUPER_ADMIN', permissions: ['storefront:manage', 3] }), { role: 'SUPER_ADMIN', permissions: ['storefront:manage'] });
+    assert.deepEqual(actingAsFromClaims(null), { role: '', permissions: [] });
+  });
+  it('explains why a workspace could not be opened', () => {
+    assert.match(workspaceOpenError(403, '', 'Acme'), /not enabled for Acme/);
+    assert.equal(workspaceOpenError(500, 'Boom', 'Acme'), 'Boom');
+  });
+  it('needs tenant management to open the workspace', () => {
+    assert.ok(!sectionsFor(['platform:tenants.read']).some((s) => s.key === 'workspace'));
   });
 });

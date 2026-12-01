@@ -57,19 +57,22 @@ export default function ProfilePage() {
 
   // Profile state
   const [profile, setProfile] = useState<any>(null);
+  const [loyalty, setLoyalty] = useState<{ pointsBalance?: number; tier?: string } | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
 
   const fetchProfileAndOrders = async () => {
     if (user?.id) {
       try {
-        const [profileRes, ordersRes] = await Promise.all([
+        const [profileRes, ordersRes, loyaltyRes] = await Promise.all([
           axios.get(`/api/users/${user.id}`).catch(() => ({ data: { name: user.name, email: user.email, role: user.role, active: true } })),
           axios.get(`/api/orders/user/${user.id}`).catch(() => ({ data: [] })),
+          axios.get(`/api/loyalty/${user.id}`).catch(() => ({ data: null })),
         ]);
         setProfile(profileRes.data);
         setEditName(profileRes.data.name || user.name || '');
         setOrders(ordersRes.data || []);
+        setLoyalty(loyaltyRes.data);
       } catch (err) {
         console.error('Error fetching data:', err);
       } finally {
@@ -142,7 +145,8 @@ export default function ProfilePage() {
   }
 
   const totalSpent = orders.reduce((sum, ord) => sum + (ord.totalAmount || 0), 0);
-  const rewardPoints = Math.round(totalSpent * 10);
+  const rewardPoints = loyalty?.pointsBalance ?? 0;
+  const loyaltyTier = (loyalty?.tier || 'BRONZE').toUpperCase();
 
   return (
     <Box sx={{ pb: 6 }}>
@@ -189,7 +193,7 @@ export default function ProfilePage() {
                 }}
               />
               <Chip
-                label="PLATINUM TIER"
+                label={`${loyaltyTier} TIER`}
                 size="small"
                 sx={{
                   bgcolor: 'rgba(255, 255, 255, 0.15)',

@@ -137,22 +137,22 @@ describe('stored sessions', () => {
     const storage = memoryStorage();
     storeApplicationSession(session({ token: inventoryToken({ exp: NOW / 1000 - 1 }) }), storage);
     assert.equal(readApplicationSession('INVENTORY', storage, NOW), null);
-    assert.equal(storage.values.size, 0);
+    assert.equal(storage.getItem(sessionStorageKey('INVENTORY')), null); // the business currency settings stay
 
     storage.setItem(sessionStorageKey('INVENTORY'), JSON.stringify(session({ applicationCode: 'CRM' as never })));
     assert.equal(readApplicationSession('INVENTORY', storage, NOW), null);
-    assert.equal(storage.values.size, 0);
+    assert.equal(storage.getItem(sessionStorageKey('INVENTORY')), null); // the business currency settings stay
 
     storage.setItem(sessionStorageKey('INVENTORY'), '{not json');
     assert.equal(readApplicationSession('INVENTORY', storage, NOW), null);
-    assert.equal(storage.values.size, 0);
+    assert.equal(storage.getItem(sessionStorageKey('INVENTORY')), null); // the business currency settings stay
   });
 
   it('clears a session on sign out', () => {
     const storage = memoryStorage();
     storeApplicationSession(session(), storage);
     clearApplicationSession('INVENTORY', storage);
-    assert.equal(storage.values.size, 0);
+    assert.equal(storage.getItem(sessionStorageKey('INVENTORY')), null); // the business currency settings stay
   });
 });
 
