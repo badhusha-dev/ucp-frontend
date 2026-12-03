@@ -6,3 +6,10 @@ package-lock.json
 */package-lock.json
 
 */dist
+
+# Added for the CI image build: no VCS data, test output or local env in the context.
+.git
+*/.git
+**/coverage
+**/test-results
+**/.env.*
