@@ -1,3 +1,4 @@
+import { businessCurrency } from '@ecommerce/shared-library';
 import { useState } from 'react';
 import {
   Alert, Button, Checkbox, FormControlLabel, MenuItem, Paper, Select, Stack, TextField, Typography,
@@ -31,10 +32,10 @@ export function CampaignSection({ kind, can, settings }: SectionProps & { kind: 
   const cfg = KIND[kind];
   const { data, loading, error, reload } = useLoad(() => api.campaigns(cfg.query), [kind]);
   const { message, run } = useAction();
-  const [form, setForm] = useState<CampaignForm>(emptyCampaignForm(cfg.types[0], { currency: (settings?.defaultCurrency as string) ?? 'USD', ...cfg.defaults }));
+  const [form, setForm] = useState<CampaignForm>(emptyCampaignForm(cfg.types[0], { currency: (settings?.defaultCurrency as string) ?? businessCurrency(), ...cfg.defaults }));
   const [show, setShow] = useState(false);
   const maxPct = Number(settings?.maxDiscountPercent ?? 50);
-  const currencies = (settings?.supportedCurrencies as string[] | undefined) ?? ['USD'];
+  const currencies = (settings?.supportedCurrencies as string[] | undefined) ?? [businessCurrency()];
   const errors = validateCampaignForm(form, maxPct, currencies).concat(kind === 'segments' && form.customerSegment.trim() === '' ? ['Segment is required.'] : []);
   const set = <K extends keyof CampaignForm>(k: K, v: CampaignForm[K]) => setForm({ ...form, [k]: v });
 

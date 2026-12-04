@@ -1,3 +1,4 @@
+import { businessCurrency } from '@ecommerce/shared-library';
 import { useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, FormControlLabel, Grid, MenuItem, Paper, Select, Stack, TextField, Typography,
@@ -401,8 +402,8 @@ export function LocalizationScreen({ storefront, can, onChanged }: ScreenProps) 
   const [form, setForm] = useState({
     defaultLocale: String(storefront.defaultLocale ?? 'en'),
     locales: split(storefront.supportedLocales, 'en'),
-    defaultCurrency: String(storefront.defaultCurrency ?? 'USD'),
-    currencies: split(storefront.supportedCurrencies, 'USD'),
+    defaultCurrency: String(storefront.defaultCurrency ?? businessCurrency()),
+    currencies: split(storefront.supportedCurrencies, businessCurrency()),
     rates: parseRates(),
   });
   const { run, view } = useNotice();

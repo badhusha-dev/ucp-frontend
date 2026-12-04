@@ -22,10 +22,20 @@ const KEY = 'ucp.shopper.preferences';
 const RTL = new Set(['ar', 'he', 'fa', 'ur']);
 
 /** Reads the localization part of a public storefront response; missing parts fall back to English and USD. */
+/** The business currency remembered for this browser session (see ui/money.ts), USD when none is known. */
+function sessionCurrency(): string {
+  try {
+    const value = (globalThis as { sessionStorage?: Storage }).sessionStorage?.getItem('ucp.currency') ?? '';
+    return /^[A-Z]{3}$/.test(value) ? value : 'USD';
+  } catch {
+    return 'USD';
+  }
+}
+
 export function localizationFrom(site: Record<string, unknown> | null | undefined): StorefrontLocalization {
   const list = (v: unknown, fallback: string) => (Array.isArray(v) && v.length ? v.map(String) : [fallback]);
   const defaultLocale = typeof site?.defaultLocale === 'string' ? site.defaultLocale : 'en';
-  const defaultCurrency = typeof site?.defaultCurrency === 'string' ? site.defaultCurrency : 'USD';
+  const defaultCurrency = typeof site?.defaultCurrency === 'string' ? site.defaultCurrency : sessionCurrency();
   const rates: Record<string, number> = {};
   const raw = site?.exchangeRates;
   if (raw && typeof raw === 'object') {

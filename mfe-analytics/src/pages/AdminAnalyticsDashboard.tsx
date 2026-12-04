@@ -445,7 +445,7 @@ export default function AdminAnalyticsDashboard() {
               <g key={idx}>
                 <line x1={padding} y1={y} x2={width - padding} y2={y} stroke="#E2E8F0" strokeDasharray="3 3" />
                 <text x={padding - 8} y={y + 4} fontSize="10" fill="#94A3B8" textAnchor="end">
-                  ${val}
+                  {formatMoney(val)}
                 </text>
               </g>
             );
@@ -1014,7 +1014,7 @@ export default function AdminAnalyticsDashboard() {
                 <CardContent>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#10B981' }}>STOCK ASSET VALUATION</Typography>
                   <Typography variant="h4" sx={{ fontWeight: 900, color: '#10B981', my: 1 }}>
-                    ${inventory.stockValuation ? inventory.stockValuation.toFixed(2) : '0.00'}
+                    {formatMoney(inventory.stockValuation ?? 0)}
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#64748B' }}>
                     {inventory.costCoveragePercent}% catalog cost coverage
@@ -1057,7 +1057,7 @@ export default function AdminAnalyticsDashboard() {
                           {item.stockQuantity}
                         </TableCell>
                         <TableCell align="right">{item.reorderThreshold}</TableCell>
-                        <TableCell align="right">${item.costPrice ? item.costPrice.toFixed(2) : 'N/A'}</TableCell>
+                        <TableCell align="right">{item.costPrice ? formatMoney(item.costPrice) : 'N/A'}</TableCell>
                         <TableCell align="center">
                           <Chip
                             size="small"
@@ -1218,7 +1218,7 @@ export default function AdminAnalyticsDashboard() {
                       />
                     </TableCell>
                     <TableCell align="right" sx={{ fontWeight: 800 }}>{formatMoney(o.totalAmount)}</TableCell>
-                    <TableCell align="right">${o.discountAmount ? o.discountAmount.toFixed(2) : '0.00'}</TableCell>
+                    <TableCell align="right">{formatMoney(o.discountAmount ?? 0)}</TableCell>
                     <TableCell>{o.carrier} ({o.trackingNumber || 'Unassigned'})</TableCell>
                     <TableCell align="center">
                       <Button size="small" variant="text" onClick={() => setSelectedOrder(o)}>

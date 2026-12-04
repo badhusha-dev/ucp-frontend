@@ -5,6 +5,9 @@ export interface CartItem {
   name: string;
   price: number;
   quantity: number;
+  /** The product's SKU and picture, shown in the basket; optional (older saved carts do not have them). */
+  sku?: string | null;
+  imageUrl?: string | null;
 }
 
 export interface CartState {
@@ -41,7 +44,8 @@ export function loadCartState(storage: CartStorage | undefined = browserStorage(
     const parsed = raw ? JSON.parse(raw) : null;
     const items: CartItem[] = (Array.isArray(parsed?.items) ? parsed.items : [])
       .filter((i: any) => Number.isFinite(i?.productId) && Number.isFinite(i?.price) && Number.isInteger(i?.quantity) && i.quantity > 0)
-      .map((i: any) => ({ productId: i.productId, name: String(i.name ?? ''), price: i.price, quantity: i.quantity }));
+      .map((i: any) => ({ productId: i.productId, name: String(i.name ?? ''), price: i.price, quantity: i.quantity,
+        ...(typeof i.sku === 'string' && i.sku ? { sku: i.sku } : {}), ...(typeof i.imageUrl === 'string' && i.imageUrl ? { imageUrl: i.imageUrl } : {}) }));
     return withTotals(items);
   } catch {
     return withTotals([]);
@@ -74,7 +78,9 @@ const cartSlice = createSlice({
           productId: newItem.productId,
           name: newItem.name,
           price: newItem.price,
-          quantity: 1
+          quantity: 1,
+          ...(newItem.sku ? { sku: newItem.sku } : {}),
+          ...(newItem.imageUrl ? { imageUrl: newItem.imageUrl } : {}),
         });
       } else {
         existingItem.quantity++;

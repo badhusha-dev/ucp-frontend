@@ -3,6 +3,8 @@ import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { Box, Tabs, Tab, Paper, Container } from '@mui/material';
 import { ShoppingCartOutlined, MarkEmailReadRounded } from '@mui/icons-material';
 import { RoleGuard } from '@ecommerce/shared-library';
+import type { RootState } from '@ecommerce/shared-library';
+import { useSelector } from 'react-redux';
 import CartPage from './pages/CartPage';
 import AbandonedCartsAdminPage from './pages/AbandonedCartsAdminPage';
 
@@ -10,6 +12,9 @@ export function CartNavigation() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // The abandoned-cart tab is for staff; shoppers only see their basket.
+  const role = useSelector((state: RootState) => state.auth?.user?.role);
+  const isStaff = role === 'ADMIN' || role === 'MANAGER' || role === 'SUPER_ADMIN';
   const isAbandoned = location.pathname.includes('abandoned');
   const currentTab = isAbandoned ? 1 : 0;
 
@@ -50,7 +55,7 @@ export function CartNavigation() {
         }}
       >
         <Tab icon={<ShoppingCartOutlined sx={{ mr: 1 }} />} iconPosition="start" label="Customer Basket & Sync" />
-        <Tab icon={<MarkEmailReadRounded sx={{ mr: 1 }} />} iconPosition="start" label="Abandoned Cart Recovery (Staff)" />
+        {isStaff && <Tab icon={<MarkEmailReadRounded sx={{ mr: 1 }} />} iconPosition="start" label="Abandoned Cart Recovery (Staff)" />}
       </Tabs>
     </Paper>
   );

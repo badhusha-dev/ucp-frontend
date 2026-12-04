@@ -98,8 +98,8 @@ describe('payload helpers', () => {
 });
 
 describe('client workspace', () => {
-  it('lists the five screens moved out of the client app', () => {
-    assert.deepEqual(WORKSPACE_TABS.map((t) => t.key), ['storefront', 'business', 'currency', 'team', 'errors']);
+  it('lists the client workspace screens, including module configuration', () => {
+    assert.deepEqual(WORKSPACE_TABS.map((t) => t.key), ['storefront', 'business', 'currency', 'team', 'modules', 'errors']);
   });
   it('acts with the role and permissions in the client token', () => {
     assert.deepEqual(actingAsFromClaims({ tenant_role: 'SUPER_ADMIN', permissions: ['storefront:manage', 3] }), { role: 'SUPER_ADMIN', permissions: ['storefront:manage'] });

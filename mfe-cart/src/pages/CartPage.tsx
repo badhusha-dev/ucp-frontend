@@ -94,7 +94,7 @@ export default function CartPage() {
           sessionToken,
           items: reduxCart.items.map((i: any) => ({
             productId: i.productId,
-            sku: `SKU-${i.productId}`,
+            sku: i.sku || `SKU-${i.productId}`,
             productName: i.name || i.productName || 'Catalog Product',
             unitPrice: i.price || i.unitPrice || 0,
             quantity: i.quantity || 1,
@@ -123,12 +123,12 @@ export default function CartPage() {
           reduxCart.items.map((item: any, idx: number) => ({
             id: idx + 1,
             productId: item.productId,
-            sku: `SKU-${item.productId}`,
+            sku: item.sku || `SKU-${item.productId}`,
             productName: item.name || 'Product',
             unitPrice: item.price || 0,
             quantity: item.quantity,
             subtotal: (item.price || 0) * item.quantity,
-            imageUrl: DEFAULT_IMAGE,
+            imageUrl: item.imageUrl || DEFAULT_IMAGE,
           }))
         );
       }
@@ -336,6 +336,9 @@ export default function CartPage() {
                           component="img"
                           src={item.imageUrl || DEFAULT_IMAGE}
                           alt={item.productName}
+                          onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                            if (e.currentTarget.src !== DEFAULT_IMAGE) e.currentTarget.src = DEFAULT_IMAGE;
+                          }}
                           sx={{
                             width: '100%',
                             height: 96,

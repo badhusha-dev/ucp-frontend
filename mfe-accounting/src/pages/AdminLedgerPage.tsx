@@ -1526,7 +1526,7 @@ export default function AdminLedgerPage() {
                 <Grid item xs={5}><Typography variant="body2" sx={{ color: '#64748B', fontWeight: 600 }}>Amount:</Typography></Grid>
                 <Grid item xs={7}>
                   <Typography variant="body1" sx={{ fontWeight: 800, fontFamily: 'monospace' }}>
-                    ${Number(detailTx.amount).toFixed(4)} {detailTx.currency}
+                    {formatMoney(detailTx.amount, detailTx.currency)}
                   </Typography>
                 </Grid>
 

@@ -14,7 +14,11 @@ export type RoleAssignment = {
 };
 export type DirectGrant = { id: number; permissionKey: string; expiresAt: string | null; reason: string };
 export type MemberApplication = { applicationCode: string; displayName: string; roles: RoleAssignment[]; permissions: DirectGrant[] };
-export type Member = { userId: number; email: string; name: string; membershipStatus: string; applications: MemberApplication[] };
+export type Member = {
+  userId: number; email: string; name: string; membershipStatus: string; applications: MemberApplication[];
+  /** The member's own Operations menu list; null or missing = follows the client's list. */
+  allowedModules?: string[] | null;
+};
 export type RoleTemplate = { key: string; name: string; description: string | null; custom: boolean; permissions: string[]; grantable: boolean };
 export type PermissionGroup = { group: string; permissions: { key: string; description: string; grantable: boolean }[] };
 

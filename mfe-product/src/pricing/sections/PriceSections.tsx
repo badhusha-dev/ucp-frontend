@@ -1,3 +1,4 @@
+import { businessCurrency } from '@ecommerce/shared-library';
 import { useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, FormControlLabel, Grid, MenuItem, Paper, Select, Stack, TextField, Typography,
@@ -18,7 +19,7 @@ function useAction() {
   return { message, run, clear: () => setMessage(null) };
 }
 
-const supported = (settings: Row | null): string[] => (settings?.supportedCurrencies as string[] | undefined) ?? ['USD'];
+const supported = (settings: Row | null): string[] => (settings?.supportedCurrencies as string[] | undefined) ?? [businessCurrency()];
 
 export function DashboardSection() {
   const { data, loading, error } = useLoad(() => api.dashboard());
@@ -58,7 +59,7 @@ export function PricesSection({ can, settings }: SectionProps) {
   const history = useLoad(() => api.history(filter || undefined), [filter]);
   const { message, run } = useAction();
   const canCost = can('pricing:cost:read');
-  const [form, setForm] = useState<PriceForm>({ productId: '', currency: (settings?.defaultCurrency as string) ?? 'USD', basePrice: '', salePrice: '', costPrice: '',
+  const [form, setForm] = useState<PriceForm>({ productId: '', currency: (settings?.defaultCurrency as string) ?? businessCurrency(), basePrice: '', salePrice: '', costPrice: '',
     minSellingPrice: '', maxDiscountPercent: '', taxInclusive: false, effectiveFrom: '', effectiveTo: '' });
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
 
@@ -148,7 +149,7 @@ export function BulkSection({ settings }: SectionProps) {
   const [mode, setMode] = useState('PERCENT');
   const [value, setValue] = useState('');
   const [preview, setPreview] = useState<Row[] | null>(null);
-  const body = (dryRun: boolean): Row => ({ productIds: ids.split(/[\s,;]+/).filter(Boolean).map(Number), mode, value: Number(value), currency: (settings?.defaultCurrency as string) ?? 'USD', dryRun, reason: 'Bulk update' });
+  const body = (dryRun: boolean): Row => ({ productIds: ids.split(/[\s,;]+/).filter(Boolean).map(Number), mode, value: Number(value), currency: (settings?.defaultCurrency as string) ?? businessCurrency(), dryRun, reason: 'Bulk update' });
   const valid = /^[\d\s,;]+$/.test(ids) && value !== '' && Number(value) !== 0 && Number.isFinite(Number(value));
   return (
     <Stack spacing={2}>
@@ -189,7 +190,7 @@ export function ScheduledSection({ can, settings }: SectionProps) {
             <TextField size="small" label="New sale price" value={form.salePrice} onChange={(e) => setForm({ ...form, salePrice: e.target.value })} />
             <TextField size="small" type="datetime-local" label="Effective from" InputLabelProps={{ shrink: true }} value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
             <Button variant="contained" disabled={formErrors.length > 0} title={formErrors.join(' ')} onClick={() => run(() => api.schedule({
-              productId: Number(form.productId), currency: (settings?.defaultCurrency as string) ?? 'USD', basePrice: Number(form.basePrice),
+              productId: Number(form.productId), currency: (settings?.defaultCurrency as string) ?? businessCurrency(), basePrice: Number(form.basePrice),
               salePrice: form.salePrice === '' ? null : Number(form.salePrice), effectiveFrom: new Date(form.effectiveFrom).toISOString(),
             }), 'Scheduled; awaiting approval.', () => { void reload(); })}>Schedule</Button>
           </Stack>

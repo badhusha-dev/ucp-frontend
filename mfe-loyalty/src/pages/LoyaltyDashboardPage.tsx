@@ -162,7 +162,7 @@ export default function LoyaltyDashboardPage({ userId: propUserId }: Props) {
                   <Typography variant="h4" sx={{ color: '#a78bfa', fontWeight: 700 }}>
                     10
                   </Typography>
-                  <Typography sx={{ color: '#6b7280', fontSize: 13 }}>pts per $1 spent × {account.tierMultiplier}x</Typography>
+                  <Typography sx={{ color: '#6b7280', fontSize: 13 }}>pts per {formatMoney(1)} spent × {account.tierMultiplier}x</Typography>
                 </CardContent>
               </Card>
             </Grid>

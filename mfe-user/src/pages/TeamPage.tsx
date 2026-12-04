@@ -10,6 +10,9 @@ import {
   assignableRoles, customRoleKeyProblem, delegationExpiryProblem, errorMessage, expiryFromDateInput, pageCount,
   roleChipLabel, type Member, type PermissionGroup, type RoleTemplate,
 } from './teamModel';
+import {
+  initialSelection, MENU_GROUPS, menuAccessSummary, modulesToSave, offeredItems, type MemberModules,
+} from './menuAccessModel';
 
 // Its own client: the team API needs the client application token, never the platform token mfe-user sends elsewhere.
 const api = axios.create();
@@ -24,7 +27,7 @@ type Delegation = { id: number; applicationCode: string; roleKey: string; roleNa
 type AuditEntry = { id: number; actorEmail: string; action: string; targetType: string; targetId: string; createdAt: string };
 type Confirm = { title: string; body: string; run: () => Promise<void> } | null;
 type Dialog = null | { kind: 'member' } | { kind: 'role'; member: Member } | { kind: 'permission'; member: Member }
-  | { kind: 'customRole'; role?: RoleTemplate } | { kind: 'delegate' };
+  | { kind: 'customRole'; role?: RoleTemplate } | { kind: 'delegate' } | { kind: 'menu'; member: Member };
 
 const PAGE_SIZE = 25;
 
@@ -99,7 +102,9 @@ export default function TeamPage() {
         <TableCell>Member</TableCell><TableCell>Status</TableCell><TableCell>Applications and roles</TableCell><TableCell align="right">Actions</TableCell>
       </TableRow></TableHead><TableBody>
         {members.map((member) => <TableRow key={member.userId} hover>
-          <TableCell><Typography fontWeight={700}>{member.name}</Typography><Typography variant="caption" color="text.secondary">{member.email}</Typography></TableCell>
+          <TableCell><Typography fontWeight={700}>{member.name}</Typography><Typography variant="caption" color="text.secondary">{member.email}</Typography>
+            <Box><Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={menuAccessSummary(member.allowedModules)}
+              title={member.allowedModules?.join(', ') || undefined} /></Box></TableCell>
           <TableCell><Chip size="small" color={member.membershipStatus === 'ACTIVE' ? 'success' : 'default'} label={member.membershipStatus} /></TableCell>
           <TableCell>{member.applications.length === 0 && <Typography variant="body2" color="text.secondary">No application access</Typography>}
             {member.applications.map((app) => <Box key={app.applicationCode} sx={{ mb: 0.75 }}>
@@ -123,6 +128,7 @@ export default function TeamPage() {
           <TableCell align="right" sx={{ minWidth: 200 }}><Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" justifyContent="flex-end" sx={{ '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
             <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'role', member })}>Add role</Button>
             <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'permission', member })}>Grant permission</Button>
+            <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'menu', member })}>Menu access</Button>
             <Button size="small" color={member.membershipStatus === 'ACTIVE' ? 'warning' : 'success'} onClick={() => {
               const next = member.membershipStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
               setConfirm({ title: next === 'SUSPENDED' ? 'Suspend member?' : 'Reactivate member?',
@@ -186,6 +192,8 @@ export default function TeamPage() {
       onSave={(body) => dialog.role
         ? act(() => api.put(`/api/tenant/team/roles/${dialog.role!.key}/permissions`, { permissions: body.permissions }), 'Role updated.')
         : act(() => api.post('/api/tenant/team/roles', body), 'Custom role created.')} />}
+    {dialog?.kind === 'menu' && <MenuAccessDialog member={dialog.member} failure={failure} onClose={() => setDialog(null)}
+      onSave={(body) => act(() => api.put(`/api/tenant/team/members/${dialog.member.userId}/modules`, body), 'Menu access saved.')} />}
     {dialog?.kind === 'delegate' && <DelegateDialog members={members} applications={applications} roles={roles} failure={failure}
       onClose={() => setDialog(null)} onSave={(body) => act(() => api.post('/api/tenant/delegations', body), 'Role delegated.')} />}
 
@@ -300,6 +308,64 @@ function CustomRoleDialog({ role, groups, failure, onClose, onSave }: {
           label={<Typography variant="body2">{permission.key} <Typography component="span" variant="caption" color="text.secondary">{permission.description}</Typography></Typography>} />)}
       </Box>)}
     </Box>
+  </FormDialog>;
+}
+
+/**
+ * Which Operations menu items one member sees. Only items the client allows are offered; the member's roles still
+ * decide whether an item opens (an item they lack the permission for stays hidden either way).
+ */
+function MenuAccessDialog({ member, failure, onClose, onSave }: {
+  member: Member; failure: string; onClose: () => void; onSave: (body: { modules: string[] | null }) => Promise<void>;
+}) {
+  const [access, setAccess] = useState<MemberModules | null>(null);
+  const [loadFailure, setLoadFailure] = useState('');
+  const [followClient, setFollowClient] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
+
+  useEffect(() => {
+    api.get(`/api/tenant/team/members/${member.userId}/modules`)
+      .then((response) => {
+        const value = response.data as MemberModules;
+        setAccess(value); setFollowClient(value.allowedModules == null); setSelected(initialSelection(value));
+      })
+      .catch((error) => setLoadFailure(errorMessage(error, 'Unable to load menu access.')));
+  }, [member.userId]);
+
+  const offered = useMemo(() => offeredItems(access?.clientModules ?? null), [access]);
+  const toggle = (path: string) => setSelected((current) => current.includes(path) ? current.filter((p) => p !== path) : [...current, path]);
+  const toggleGroup = (paths: string[], on: boolean) =>
+    setSelected((current) => on ? [...new Set([...current, ...paths])] : current.filter((p) => !paths.includes(p)));
+  const { saving, save } = useSaving(() => onSave(modulesToSave(followClient, selected)));
+  const problem = loadFailure || (!access ? 'Loading…' : null);
+
+  return <FormDialog title={`Menu access for ${member.email}`} failure={failure} problem={problem} saving={saving} onClose={onClose} onSave={() => void save()}>
+    <FormControlLabel control={<Checkbox checked={followClient} onChange={(event) => {
+      setFollowClient(event.target.checked);
+      if (event.target.checked) setSelected(offered.map((item) => item.path));
+    }} />} label={<Box><Typography fontWeight={700}>Follow the client's menu</Typography>
+      <Typography variant="caption" color="text.secondary">The member sees every Operations item the client allows and their roles open.</Typography></Box>} />
+    {access && !followClient && <>
+      <Typography variant="body2" color="text.secondary">
+        Ticked items show in this member's Operations menu ({selected.length}/{offered.length}). Roles still decide what each screen lets them do.
+      </Typography>
+      <Box sx={{ maxHeight: 340, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
+        {MENU_GROUPS.map((group) => {
+          const items = offered.filter((item) => item.group === group);
+          if (items.length === 0) return null;
+          const paths = items.map((item) => item.path);
+          const ticked = paths.filter((path) => selected.includes(path)).length;
+          return <Box key={group}>
+            <FormControlLabel control={<Checkbox size="small" checked={ticked === items.length} indeterminate={ticked > 0 && ticked < items.length}
+              onChange={() => toggleGroup(paths, ticked < items.length)} />} label={<Typography variant="overline">{group}</Typography>} />
+            {items.map((item) => <FormControlLabel key={item.path} sx={{ display: 'flex', pl: 3 }}
+              control={<Checkbox size="small" checked={selected.includes(item.path)} onChange={() => toggle(item.path)} />}
+              label={<Typography variant="body2">{item.label} <Typography component="span" variant="caption" color="text.disabled">{item.path}</Typography></Typography>} />)}
+          </Box>;
+        })}
+      </Box>
+      {selected.length === 0 && <Alert severity="info">This member will see no Operations menu.</Alert>}
+    </>}
   </FormDialog>;
 }
 

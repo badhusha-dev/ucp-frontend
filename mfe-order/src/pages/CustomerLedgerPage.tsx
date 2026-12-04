@@ -517,7 +517,7 @@ export default function CustomerLedgerPage() {
                 <CircularProgress size={24} sx={{ color: '#FFFFFF', my: 2 }} />
               ) : (
                 <Typography variant="h4" sx={{ fontWeight: 900, my: 1 }}>
-                  ${overview ? Number(overview.currentStoreCredit).toFixed(2) : '0.00'}
+                  {formatMoney(overview ? Number(overview.currentStoreCredit) : 0)}
                   <Typography component="span" variant="subtitle2" sx={{ ml: 1, color: '#A5B4FC', fontWeight: 600 }}>
                     {overview?.currency || businessCurrency()}
                   </Typography>
@@ -548,7 +548,7 @@ export default function CustomerLedgerPage() {
               <CircularProgress size={24} sx={{ color: '#0F172A', my: 2 }} />
             ) : (
               <Typography variant="h4" sx={{ fontWeight: 800, color: '#0F172A', my: 1 }}>
-                ${overview ? Number(overview.lifetimeSpend).toFixed(2) : '0.00'}
+                {formatMoney(overview ? Number(overview.lifetimeSpend) : 0)}
               </Typography>
             )}
             <Tooltip title={overview?.calculationNotes?.lifetimeSpend || 'Total settled order payments.'}>
@@ -575,7 +575,7 @@ export default function CustomerLedgerPage() {
               <CircularProgress size={24} sx={{ color: '#16A34A', my: 2 }} />
             ) : (
               <Typography variant="h4" sx={{ fontWeight: 800, color: '#166534', my: 1 }}>
-                +${overview ? Number(overview.lifetimeRefunds).toFixed(2) : '0.00'}
+                +{formatMoney(overview ? Number(overview.lifetimeRefunds) : 0)}
               </Typography>
             )}
             <Tooltip title={overview?.calculationNotes?.lifetimeRefunds || 'Total credited order refunds.'}>
@@ -604,7 +604,7 @@ export default function CustomerLedgerPage() {
               <Typography variant="h4" sx={{ fontWeight: 800, color: '#92400E', my: 1 }}>
                 {overview?.pendingTransactionsCount || 0}
                 <Typography component="span" variant="caption" sx={{ ml: 1, color: '#B45309', fontWeight: 600 }}>
-                  (${overview ? Number(overview.pendingTransactionsAmount).toFixed(2) : '0.00'})
+                  ({formatMoney(overview ? Number(overview.pendingTransactionsAmount) : 0)})
                 </Typography>
               </Typography>
             )}
@@ -884,7 +884,7 @@ export default function CustomerLedgerPage() {
                 <Grid item xs={5}><Typography variant="body2" sx={{ color: '#64748B', fontWeight: 600 }}>Amount:</Typography></Grid>
                 <Grid item xs={7}>
                   <Typography variant="body1" sx={{ fontWeight: 800, fontFamily: 'monospace' }}>
-                    ${Number(selectedTx.amount).toFixed(4)} {selectedTx.currency}
+                    {formatMoney(selectedTx.amount, selectedTx.currency)}
                   </Typography>
                 </Grid>
 

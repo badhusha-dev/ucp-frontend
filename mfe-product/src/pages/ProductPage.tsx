@@ -63,7 +63,7 @@ import {
   RateReviewRounded,
   PsychologyRounded,
 } from '@mui/icons-material';
-import { addToCart, resolveActiveStorefront, storefrontParams, localizationFrom, resolvePreferences, readShopperPreferences, storeShopperPreferences, formatShopperPrice, languageName, isRightToLeft } from '@ecommerce/shared-library';
+import { addToCart, businessCurrency, resolveActiveStorefront, storefrontParams, localizationFrom, resolvePreferences, readShopperPreferences, storeShopperPreferences, formatShopperPrice, languageName, isRightToLeft } from '@ecommerce/shared-library';
 import type { ShopperPreferences, StorefrontLocalization } from '@ecommerce/shared-library';
 import type { ActiveStorefront, AppDispatch, RootState } from '@ecommerce/shared-library';
 import { useDispatch, useSelector } from 'react-redux';
@@ -155,12 +155,21 @@ export default function ProductPage() {
   const [loading, setLoading] = useState(true);
   const [storefront, setStorefront] = useState<ActiveStorefront | null>(null);
   // Language and currency: offered by the storefront, chosen by the shopper, remembered in this browser.
-  const [localization, setLocalization] = useState<StorefrontLocalization>(() => localizationFrom(null));
-  const [prefs, setPrefs] = useState<ShopperPreferences>({ locale: 'en', currency: 'USD' });
+  const fallbackCurrency = businessCurrency();
+  const [localization, setLocalization] = useState<StorefrontLocalization>(() => localizationFrom({ defaultCurrency: fallbackCurrency, currencies: [fallbackCurrency] }));
+  const [prefs, setPrefs] = useState<ShopperPreferences>({ locale: 'en', currency: fallbackCurrency });
   const money = (amount: unknown) => formatShopperPrice(amount, localization, prefs);
   const choose = (next: ShopperPreferences) => { setPrefs(next); try { storeShopperPreferences(next, window.localStorage); } catch { /* private mode */ } };
   useEffect(() => {
-    if (!storefront) return;
+    if (!storefront) {
+      const biz = businessCurrency();
+      const loc = localizationFrom({ defaultCurrency: biz, currencies: [biz] });
+      setLocalization(loc);
+      let saved = null;
+      try { saved = readShopperPreferences(window.localStorage); } catch { /* private mode */ }
+      setPrefs(resolvePreferences(loc, saved, navigator.language));
+      return;
+    }
     axios.get(`/api/products/public/storefront/${storefront.slug}`).then((res) => {
       const loc = localizationFrom(res.data);
       setLocalization(loc);
@@ -445,6 +454,8 @@ export default function ProductPage() {
           productId: product.id,
           name: itemName,
           price: unitPrice,
+          sku: (product as { sku?: string | null }).sku ?? null,
+          imageUrl: product.imageUrl ?? null,
         })
       );
     }
@@ -472,17 +483,19 @@ export default function ProductPage() {
       if (qLower.includes('return') || qLower.includes('refund')) {
         responseText = "Our Universal Commerce policy offers a 30-day hassle-free return guarantee for all items in original condition. Refunds are issued directly to your ledger balance or original payment method within 3 business days.";
       } else if (qLower.includes('shipping') || qLower.includes('delivery')) {
-        responseText = "We provide Free Express Shipping across all orders over $50! Standard ground shipping typically arrives within 2-4 business days with end-to-end tracking.";
+        responseText = "Delivery charges, if any, are worked out from the store's own rules and shown at checkout before you place the order. Standard delivery typically arrives within 2-4 business days with end-to-end tracking.";
       } else if (qLower.includes('battery') || qLower.includes('noise')) {
-        responseText = "For active noise cancellation and long battery life, we highly recommend our Studio Wireless Pro Headphones (30-hour battery life, active ANC at $199.99) or CyberAcoustic Earbuds (24-hour case).";
+        const headphones = products.find((p) => /headphone/i.test(p.name));
+        responseText = `For active noise cancellation and long battery life, we recommend our ${headphones ? `${headphones.name} (${money(headphones.price)})` : 'wireless headphones'}.`;
       } else if (qLower.includes('keyboard') || qLower.includes('switch') || qLower.includes('typing')) {
-        responseText = "Our Mechanical Keyboard features aerospace CNC aluminum, hot-swappable tactile switches, and PBT keycaps at $149.50 with Full-Size and Tenkeyless options.";
+        const keyboard = products.find((p) => /keyboard/i.test(p.name));
+        responseText = `Our ${keyboard ? keyboard.name : 'Mechanical Keyboard'} features hot-swappable tactile switches and PBT keycaps${keyboard ? ` at ${money(keyboard.price)}` : ''}.`;
       } else {
         const matches = products.filter(
           (p) => p.name.toLowerCase().includes(qLower) || p.description.toLowerCase().includes(qLower)
         );
         if (matches.length > 0) {
-          responseText = `I found ${matches.length} matching item(s) in our verified catalog: "${matches[0].name}" available at $${matches[0].price.toFixed(2)} (${matches[0].stockQuantity} units in stock with ${matches[0].rating}★ rating).`;
+          responseText = `I found ${matches.length} matching item(s) in our verified catalog: "${matches[0].name}" available at ${money(matches[0].price)} (${matches[0].stockQuantity} units in stock with ${matches[0].rating}★ rating).`;
         } else {
           responseText = "I inspected our active catalog and specifications. Could you specify whether you are searching for audio equipment, computer peripherals, or gaming hardware?";
         }
@@ -596,7 +609,7 @@ export default function ProductPage() {
                   <Stack direction="row" spacing={1.5} alignItems="center">
                     <LocalShippingOutlined sx={{ color: '#38BDF8' }} />
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      Free Express Shipping on orders over $50
+                      Delivery charges shown at checkout
                     </Typography>
                   </Stack>
                   <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.1)' }} />
@@ -822,6 +835,10 @@ export default function ProductPage() {
                         height="220"
                         image={product.imageUrl || CURATED_IMAGES[0]}
                         alt={product.name}
+                        onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                          const fallback = CURATED_IMAGES[0];
+                          if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                        }}
                         sx={{
                           objectFit: 'cover',
                           transition: 'transform 0.3s ease',
@@ -1055,6 +1072,9 @@ export default function ProductPage() {
                       component="img"
                       src={item.imageUrl || CURATED_IMAGES[0]}
                       alt={item.name}
+                      onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                        if (e.currentTarget.src !== CURATED_IMAGES[0]) e.currentTarget.src = CURATED_IMAGES[0];
+                      }}
                       sx={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 1.5, mb: 1 }}
                     />
                     <Typography variant="body2" noWrap sx={{ fontWeight: 700, fontSize: '0.85rem' }}>
@@ -1146,6 +1166,9 @@ export default function ProductPage() {
                           component="img"
                           src={p.imageUrl || CURATED_IMAGES[0]}
                           alt={p.name}
+                          onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                            if (e.currentTarget.src !== CURATED_IMAGES[0]) e.currentTarget.src = CURATED_IMAGES[0];
+                          }}
                           sx={{ width: 120, height: 100, objectFit: 'cover', borderRadius: 2, mb: 1 }}
                         />
                         <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -1248,6 +1271,9 @@ export default function ProductPage() {
                       component="img"
                       src={quickViewProduct.imageUrl || CURATED_IMAGES[0]}
                       alt={quickViewProduct.name}
+                      onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+                        if (e.currentTarget.src !== CURATED_IMAGES[0]) e.currentTarget.src = CURATED_IMAGES[0];
+                      }}
                       sx={{
                         width: '100%',
                         height: 320,
@@ -1294,7 +1320,7 @@ export default function ProductPage() {
                           {quickViewVariants.map((v) => (
                             <Chip
                               key={v.id}
-                              label={`${v.name} (${v.color || v.size})${v.priceAdjustment !== 0 ? ` [+$${v.priceAdjustment}]` : ''}`}
+                              label={`${v.name} (${v.color || v.size})${v.priceAdjustment !== 0 ? ` [+${money(v.priceAdjustment)}]` : ''}`}
                               clickable
                               onClick={() => setSelectedVariant(v)}
                               sx={{
