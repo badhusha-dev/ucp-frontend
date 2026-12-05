@@ -6,6 +6,8 @@ import {
   TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography,
 } from '@mui/material';
 import { requestToken } from '@ecommerce/shared-library';
+import type { AxiosInstance } from 'axios';
+import { tenantApi } from './tenantApi';
 import {
   assignableRoles, customRoleKeyProblem, delegationExpiryProblem, errorMessage, expiryFromDateInput, pageCount,
   roleChipLabel, type Member, type PermissionGroup, type RoleTemplate,
@@ -31,7 +33,15 @@ type Dialog = null | { kind: 'member' } | { kind: 'role'; member: Member } | { k
 
 const PAGE_SIZE = 25;
 
-export default function TeamPage() {
+/**
+ * variant 'superAdmin' (default): the Super Admin portal's full Client team tab.
+ * variant 'client': the client administrator's own screen (members' application access, roles, permissions and
+ * menu). It hides adding and suspending members, custom roles, delegations and the audit log, which stay in the
+ * Super Admin portal, and renews its 15-minute session instead of failing with 401.
+ */
+export default function TeamPage({ variant = 'superAdmin' }: { variant?: 'superAdmin' | 'client' } = {}) {
+  const client = variant === 'client';
+  const http: AxiosInstance = client ? tenantApi : api;
   const [tab, setTab] = useState(0);
   const [members, setMembers] = useState<Member[]>([]);
   const [total, setTotal] = useState(0);
@@ -49,19 +59,22 @@ export default function TeamPage() {
   const [confirm, setConfirm] = useState<Confirm>(null);
 
   const loadMembers = useCallback(async () => {
-    const response = await api.get('/api/tenant/team/members', { params: { query, page: page - 1, size: PAGE_SIZE } });
+    const response = await http.get('/api/tenant/team/members', { params: { query, page: page - 1, size: PAGE_SIZE } });
     setMembers(response.data.content);
     setTotal(response.data.totalElements);
-  }, [query, page]);
+  }, [query, page, http]);
 
   const loadReference = useCallback(async () => {
-    const [roleList, permissionGroups, apps, mine, log] = await Promise.all([
-      api.get('/api/tenant/team/roles'), api.get('/api/tenant/team/permissions'), api.get('/api/tenant/team/applications'),
-      api.get('/api/tenant/delegations/mine'), api.get('/api/tenant/team/audit', { params: { limit: 50 } }),
+    const [roleList, permissionGroups, apps] = await Promise.all([
+      http.get('/api/tenant/team/roles'), http.get('/api/tenant/team/permissions'), http.get('/api/tenant/team/applications'),
     ]);
     setRoles(roleList.data); setGroups(permissionGroups.data); setApplications(apps.data);
+    if (client) return; // delegations and the audit log are not part of the client administrator's screen
+    const [mine, log] = await Promise.all([
+      http.get('/api/tenant/delegations/mine'), http.get('/api/tenant/team/audit', { params: { limit: 50 } }),
+    ]);
     setDelegations(mine.data); setAudit(log.data);
-  }, []);
+  }, [client, http]);
 
   const reload = useCallback(async () => {
     setFailure('');
@@ -81,19 +94,23 @@ export default function TeamPage() {
   if (loading) return <Box sx={{ display: 'grid', placeItems: 'center', minHeight: 260 }}><CircularProgress /></Box>;
 
   return <Box sx={{ maxWidth: 1280, mx: 'auto', p: { xs: 1.5, md: 3 } }}>
-    <Typography variant="caption" color="text.secondary">Account › Client team</Typography>
+    <Typography variant="caption" color="text.secondary">Account › {client ? 'Team access' : 'Client team'}</Typography>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2} sx={{ mb: 2 }}>
-      <Box><Typography variant="h4" fontWeight={850}>Client team</Typography>
-        <Typography color="text.secondary">Members, application access, roles, extra permissions and delegations for this client.</Typography></Box>
-      <Stack direction="row" spacing={1}>
-        <Button variant="outlined" onClick={() => setDialog({ kind: 'delegate' })}>Delegate my role</Button>
-        <Button variant="contained" onClick={() => setDialog({ kind: 'member' })}>Add member</Button>
-      </Stack>
+      <Box><Typography variant="h4" fontWeight={850}>{client ? 'Team access' : 'Client team'}</Typography>
+        <Typography color="text.secondary">{client
+          ? 'Give each member access to applications, roles, extra permissions and Operations menu items.'
+          : 'Members, application access, roles, extra permissions and delegations for this client.'}</Typography></Box>
+      {client
+        ? <Button variant="outlined" href="/profile/admin">Back to user admin</Button>
+        : <Stack direction="row" spacing={1}>
+          <Button variant="outlined" onClick={() => setDialog({ kind: 'delegate' })}>Delegate my role</Button>
+          <Button variant="contained" onClick={() => setDialog({ kind: 'member' })}>Add member</Button>
+        </Stack>}
     </Stack>
     {failure && !dialog && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setFailure('')}>{failure}</Alert>}
-    <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 2 }} variant="scrollable">
+    {!client && <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 2 }} variant="scrollable">
       <Tab label={`Members (${total})`} /><Tab label={`Roles (${roles.length})`} /><Tab label="Delegations" /><Tab label="Audit" />
-    </Tabs>
+    </Tabs>}
 
     {tab === 0 && <>
       <TextField size="small" label="Search by name or email" value={query} sx={{ mb: 2, width: { xs: '100%', sm: 360 } }}
@@ -112,16 +129,16 @@ export default function TeamPage() {
                 <Typography variant="body2" fontWeight={700}>{app.displayName}</Typography>
                 <Button size="small" color="warning" onClick={() => setConfirm({ title: `Remove ${app.displayName}?`,
                   body: `${member.email} loses every role, delegation and extra permission in ${app.displayName}.`,
-                  run: () => act(() => api.delete(`/api/tenant/team/members/${member.userId}/applications/${app.applicationCode}`), 'Application access removed.') })}>Remove access</Button>
+                  run: () => act(() => http.delete(`/api/tenant/team/members/${member.userId}/applications/${app.applicationCode}`), 'Application access removed.') })}>Remove access</Button>
               </Stack>
               <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                 {app.roles.map((role) => <Chip key={role.id} size="small" variant={role.delegatedBy ? 'outlined' : 'filled'} label={roleChipLabel(role)}
                   onDelete={() => setConfirm({ title: 'Remove role?', body: `${member.email} loses ${role.roleName} in ${app.displayName}.`,
-                    run: () => act(() => api.delete(`/api/tenant/team/members/${member.userId}/roles/${role.id}`), 'Role removed.') })} />)}
+                    run: () => act(() => http.delete(`/api/tenant/team/members/${member.userId}/roles/${role.id}`), 'Role removed.') })} />)}
                 {app.permissions.map((grant) => <Chip key={`p${grant.id}`} size="small" color="info" variant="outlined"
                   label={`+ ${grant.permissionKey}${grant.expiresAt ? ` until ${grant.expiresAt.slice(0, 10)}` : ''}`} title={grant.reason}
                   onDelete={() => setConfirm({ title: 'Remove permission?', body: `${member.email} loses ${grant.permissionKey}.`,
-                    run: () => act(() => api.delete(`/api/tenant/team/members/${member.userId}/permissions/${grant.id}`), 'Permission removed.') })} />)}
+                    run: () => act(() => http.delete(`/api/tenant/team/members/${member.userId}/permissions/${grant.id}`), 'Permission removed.') })} />)}
               </Stack>
             </Box>)}
           </TableCell>
@@ -129,12 +146,12 @@ export default function TeamPage() {
             <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'role', member })}>Add role</Button>
             <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'permission', member })}>Grant permission</Button>
             <Button size="small" disabled={member.membershipStatus !== 'ACTIVE'} onClick={() => setDialog({ kind: 'menu', member })}>Menu access</Button>
-            <Button size="small" color={member.membershipStatus === 'ACTIVE' ? 'warning' : 'success'} onClick={() => {
+            {!client && <Button size="small" color={member.membershipStatus === 'ACTIVE' ? 'warning' : 'success'} onClick={() => {
               const next = member.membershipStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
               setConfirm({ title: next === 'SUSPENDED' ? 'Suspend member?' : 'Reactivate member?',
                 body: next === 'SUSPENDED' ? `${member.email} can no longer sign in to any of this client's applications.` : `${member.email} regains the access they still hold.`,
-                run: () => act(() => api.put(`/api/tenant/team/members/${member.userId}/status`, { status: next }), next === 'SUSPENDED' ? 'Member suspended.' : 'Member reactivated.') });
-            }}>{member.membershipStatus === 'ACTIVE' ? 'Suspend' : 'Reactivate'}</Button>
+                run: () => act(() => http.put(`/api/tenant/team/members/${member.userId}/status`, { status: next }), next === 'SUSPENDED' ? 'Member suspended.' : 'Member reactivated.') });
+            }}>{member.membershipStatus === 'ACTIVE' ? 'Suspend' : 'Reactivate'}</Button>}
           </Stack></TableCell>
         </TableRow>)}
         {members.length === 0 && <TableRow><TableCell colSpan={4} align="center" sx={{ py: 5, color: 'text.secondary' }}>No members match this search.</TableCell></TableRow>}
@@ -155,7 +172,7 @@ export default function TeamPage() {
           <TableCell align="right">{role.custom && <Stack direction="row" spacing={0.5} justifyContent="flex-end">
             <Button size="small" onClick={() => setDialog({ kind: 'customRole', role })}>Edit</Button>
             <Button size="small" color="warning" onClick={() => setConfirm({ title: `Archive ${role.name}?`, body: 'Archived roles can no longer be assigned. Remove it from every member first.',
-              run: () => act(() => api.delete(`/api/tenant/team/roles/${role.key}`), 'Role archived.') })}>Archive</Button>
+              run: () => act(() => http.delete(`/api/tenant/team/roles/${role.key}`), 'Role archived.') })}>Archive</Button>
           </Stack>}</TableCell>
         </TableRow>)}
       </TableBody></Table></TableContainer>
@@ -169,7 +186,7 @@ export default function TeamPage() {
             <TableCell>{delegation.roleName}</TableCell><TableCell>{delegation.applicationCode}</TableCell>
             <TableCell>{side === 'given' ? 'to' : 'from'} {delegation.otherParty}</TableCell><TableCell>until {delegation.expiresAt.slice(0, 10)}</TableCell>
             <TableCell align="right">{side === 'given' && <Button size="small" color="warning" onClick={() => setConfirm({ title: 'End delegation?',
-              body: `${delegation.otherParty} loses ${delegation.roleName} now.`, run: () => act(() => api.delete(`/api/tenant/delegations/${delegation.id}`), 'Delegation ended.') })}>End now</Button>}</TableCell>
+              body: `${delegation.otherParty} loses ${delegation.roleName} now.`, run: () => act(() => http.delete(`/api/tenant/delegations/${delegation.id}`), 'Delegation ended.') })}>End now</Button>}</TableCell>
           </TableRow>)}</TableBody></Table>}
       </Paper>)}
     </Stack>}
@@ -183,19 +200,19 @@ export default function TeamPage() {
     </TableBody></Table></TableContainer>}
 
     {dialog?.kind === 'member' && <MemberDialog failure={failure} onClose={() => setDialog(null)}
-      onSave={(email) => act(() => api.post('/api/tenant/team/members', { email }), 'Member added. Give them a role next.')} />}
+      onSave={(email) => act(() => http.post('/api/tenant/team/members', { email }), 'Member added. Give them a role next.')} />}
     {dialog?.kind === 'role' && <RoleDialog member={dialog.member} applications={applications} roles={assignableRoles(roles)} failure={failure}
-      onClose={() => setDialog(null)} onSave={(body) => act(() => api.post(`/api/tenant/team/members/${dialog.member.userId}/roles`, body), 'Role assigned.')} />}
+      onClose={() => setDialog(null)} onSave={(body) => act(() => http.post(`/api/tenant/team/members/${dialog.member.userId}/roles`, body), 'Role assigned.')} />}
     {dialog?.kind === 'permission' && <PermissionDialog member={dialog.member} applications={applications} groups={groups} failure={failure}
-      onClose={() => setDialog(null)} onSave={(body) => act(() => api.post(`/api/tenant/team/members/${dialog.member.userId}/permissions`, body), 'Permission granted.')} />}
+      onClose={() => setDialog(null)} onSave={(body) => act(() => http.post(`/api/tenant/team/members/${dialog.member.userId}/permissions`, body), 'Permission granted.')} />}
     {dialog?.kind === 'customRole' && <CustomRoleDialog role={dialog.role} groups={groups} failure={failure} onClose={() => setDialog(null)}
       onSave={(body) => dialog.role
-        ? act(() => api.put(`/api/tenant/team/roles/${dialog.role!.key}/permissions`, { permissions: body.permissions }), 'Role updated.')
-        : act(() => api.post('/api/tenant/team/roles', body), 'Custom role created.')} />}
-    {dialog?.kind === 'menu' && <MenuAccessDialog member={dialog.member} failure={failure} onClose={() => setDialog(null)}
-      onSave={(body) => act(() => api.put(`/api/tenant/team/members/${dialog.member.userId}/modules`, body), 'Menu access saved.')} />}
+        ? act(() => http.put(`/api/tenant/team/roles/${dialog.role!.key}/permissions`, { permissions: body.permissions }), 'Role updated.')
+        : act(() => http.post('/api/tenant/team/roles', body), 'Custom role created.')} />}
+    {dialog?.kind === 'menu' && <MenuAccessDialog member={dialog.member} failure={failure} http={http} onClose={() => setDialog(null)}
+      onSave={(body) => act(() => http.put(`/api/tenant/team/members/${dialog.member.userId}/modules`, body), 'Menu access saved.')} />}
     {dialog?.kind === 'delegate' && <DelegateDialog members={members} applications={applications} roles={roles} failure={failure}
-      onClose={() => setDialog(null)} onSave={(body) => act(() => api.post('/api/tenant/delegations', body), 'Role delegated.')} />}
+      onClose={() => setDialog(null)} onSave={(body) => act(() => http.post('/api/tenant/delegations', body), 'Role delegated.')} />}
 
     <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>
       <DialogTitle>{confirm?.title}</DialogTitle><DialogContent><Typography>{confirm?.body}</Typography></DialogContent>
@@ -259,7 +276,7 @@ function RoleDialog({ member, applications, roles, failure, onClose, onSave }: {
         {roles.map((role) => <MenuItem key={role.key} value={role.key}>{role.name}{role.custom ? ' (custom)' : ''}</MenuItem>)}
       </Select></FormControl>
     <TextField label="Ends on (optional)" type="date" InputLabelProps={{ shrink: true }} value={expiry} onChange={(event) => setExpiry(event.target.value)}
-      helperText="Leave empty for a standing role. Only roles within your own authority are listed." />
+      helperText="Leave empty for a standing role. Only roles you are allowed to give are listed." />
   </FormDialog>;
 }
 
@@ -315,8 +332,8 @@ function CustomRoleDialog({ role, groups, failure, onClose, onSave }: {
  * Which Operations menu items one member sees. Only items the client allows are offered; the member's roles still
  * decide whether an item opens (an item they lack the permission for stays hidden either way).
  */
-function MenuAccessDialog({ member, failure, onClose, onSave }: {
-  member: Member; failure: string; onClose: () => void; onSave: (body: { modules: string[] | null }) => Promise<void>;
+export function MenuAccessDialog({ member, failure, onClose, onSave, http = api }: {
+  member: Member; failure: string; onClose: () => void; onSave: (body: { modules: string[] | null }) => Promise<void>; http?: AxiosInstance;
 }) {
   const [access, setAccess] = useState<MemberModules | null>(null);
   const [loadFailure, setLoadFailure] = useState('');
@@ -324,13 +341,13 @@ function MenuAccessDialog({ member, failure, onClose, onSave }: {
   const [selected, setSelected] = useState<string[]>([]);
 
   useEffect(() => {
-    api.get(`/api/tenant/team/members/${member.userId}/modules`)
+    http.get(`/api/tenant/team/members/${member.userId}/modules`)
       .then((response) => {
         const value = response.data as MemberModules;
         setAccess(value); setFollowClient(value.allowedModules == null); setSelected(initialSelection(value));
       })
       .catch((error) => setLoadFailure(errorMessage(error, 'Unable to load menu access.')));
-  }, [member.userId]);
+  }, [member.userId, http]);
 
   const offered = useMemo(() => offeredItems(access?.clientModules ?? null), [access]);
   const toggle = (path: string) => setSelected((current) => current.includes(path) ? current.filter((p) => p !== path) : [...current, path]);

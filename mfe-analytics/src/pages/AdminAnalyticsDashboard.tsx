@@ -41,7 +41,7 @@ import {
   RefreshRounded,
   FileDownloadRounded,
   ShoppingCartRounded,
-  AttachMoneyRounded,
+  PaymentsRounded,
   PeopleRounded,
   SmartToyRounded,
   InfoOutlined,
@@ -525,7 +525,7 @@ export default function AdminAnalyticsDashboard() {
               <Typography variant="h4" sx={{ fontWeight: 900, color: '#0F172A', letterSpacing: '-0.02em' }}>
                 Executive Commerce Analytics
               </Typography>
-              <Chip label="Zero-Trust Staff Portal" color="primary" size="small" sx={{ fontWeight: 700 }} />
+              <Chip label="Staff only" color="primary" size="small" sx={{ fontWeight: 700 }} />
             </Stack>
             <Typography variant="body2" sx={{ color: '#64748B', mt: 0.5 }}>
               Transactional database intelligence &bull; Timezone: <strong>UTC</strong> &bull; Period comparison active
@@ -553,7 +553,7 @@ export default function AdminAnalyticsDashboard() {
               Export CSV
             </Button>
 
-            <IconButton onClick={fetchAnalytics} sx={{ bgcolor: '#F1F5F9' }}>
+            <IconButton aria-label="Refresh analytics" onClick={fetchAnalytics} sx={{ bgcolor: '#F1F5F9' }}>
               <RefreshRounded />
             </IconButton>
           </Stack>
@@ -737,7 +737,7 @@ export default function AdminAnalyticsDashboard() {
                     <Typography variant="caption" sx={{ fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
                       Average Order Value (AOV)
                     </Typography>
-                    <AttachMoneyRounded sx={{ fontSize: 18, color: '#10B981' }} />
+                    <PaymentsRounded sx={{ fontSize: 18, color: '#10B981' }} />
                   </Stack>
                   <Typography variant="h4" sx={{ fontWeight: 900, color: '#0F172A', my: 1 }}>
                     {formatMoney(overview.averageOrderValue.current)}
@@ -1345,7 +1345,7 @@ export default function AdminAnalyticsDashboard() {
               Commerce Analytics Copilot
             </Typography>
           </Stack>
-          <IconButton onClick={() => setAiOpen(false)} sx={{ color: '#94A3B8' }}>
+          <IconButton aria-label="Close the analytics assistant" onClick={() => setAiOpen(false)} sx={{ color: '#94A3B8' }}>
             <CloseRounded />
           </IconButton>
         </DialogTitle>

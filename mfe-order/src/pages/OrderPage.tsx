@@ -11,7 +11,7 @@ import {
 import { useDispatch, useSelector } from 'react-redux';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { clearCart, formatAmount, removeFromCart, resolveActiveStorefront, storefrontParams, updateQuantity } from '@ecommerce/shared-library';
+import { addToCart, clearCart, formatAmount, removeFromCart, resolveActiveStorefront, storefrontParams, updateQuantity } from '@ecommerce/shared-library';
 import type { AppDispatch, RootState } from '@ecommerce/shared-library';
 import { QrCode } from '@ecommerce/shared-library/src/ui/QrCode';
 import {
@@ -70,6 +70,33 @@ export default function OrderPage() {
   const dispatch = useDispatch<AppDispatch>();
   const [params, setParams] = useSearchParams();
   const userKey = String(user?.id ?? user?.email ?? 'guest');
+
+  // Checkout reads the cart kept in this browser. When that is empty but the shopper has a saved cart (added on another
+  // device, or browser storage was cleared), load the saved one so checkout shows the same items as the cart page.
+  const [loadingSavedCart, setLoadingSavedCart] = useState(false);
+  useEffect(() => {
+    if (!user || cart.items.length > 0) return undefined;
+    let alive = true;
+    const token = localStorage.getItem('jwt_token');
+    let slug = 'default';
+    try { slug = JSON.parse(sessionStorage.getItem('ucp.storefront') || 'null')?.slug || 'default'; } catch { /* default catalog */ }
+    const cartSession = localStorage.getItem(`cart_session_token_${slug}`);
+    setLoadingSavedCart(true);
+    axios.get('/api/cart', { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cartSession ? { 'X-Cart-Session': cartSession } : {}) } })
+      .then((response) => {
+        if (!alive) return;
+        for (const item of (response.data?.items ?? []) as { productId: number; productName?: string; unitPrice?: number; quantity: number; sku?: string; imageUrl?: string }[]) {
+          dispatch(addToCart({ productId: item.productId, name: item.productName || 'Product', price: Number(item.unitPrice) || 0,
+            ...(item.sku ? { sku: item.sku } : {}), ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}) }));
+          if (item.quantity > 1) dispatch(updateQuantity({ productId: item.productId, quantity: item.quantity }));
+        }
+      })
+      .catch(() => { /* no saved cart: the empty state below is right */ })
+      .finally(() => { if (alive) setLoadingSavedCart(false); });
+    return () => { alive = false; };
+    // Once per signed-in shopper; later changes come from this page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const [storefront, setStorefront] = useState<Record<string, string> | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -266,7 +293,7 @@ export default function OrderPage() {
               </Alert>
             )}
 
-            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+            <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
               <Box>
                 <Typography variant="overline" color="text.secondary">Items</Typography>
                 {placed.items.map((i) => (
@@ -314,24 +341,28 @@ export default function OrderPage() {
           </Box>
         </Stack>
 
-        {cart.items.length === 0 ? (
+        {cart.items.length === 0 && loadingSavedCart ? (
+          <Paper elevation={0} sx={{ p: 6, textAlign: 'center', borderRadius: 4, border: '1px solid #E2E8F0' }}>
+            <CircularProgress size={32} aria-label="Loading your cart" />
+          </Paper>
+        ) : cart.items.length === 0 ? (
           <Paper elevation={0} sx={{ p: 6, textAlign: 'center', borderRadius: 4, border: '1px solid #E2E8F0' }}>
             <ShoppingCartOutlined sx={{ fontSize: 56, color: '#CBD5E1' }} />
             <Typography variant="h6" sx={{ fontWeight: 800, mt: 1 }}>Your cart is empty</Typography>
             <Button variant="contained" component={RouterLink} to="/products" sx={{ mt: 2 }}>Browse products</Button>
           </Paper>
         ) : (
-          <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 380px' }, alignItems: 'start' }}>
+          <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 380px' }, alignItems: 'start' }}>
             <Stack spacing={3}>
               {!user && <Alert severity="warning" action={<Button component={RouterLink} to="/login">Sign in</Button>}>Sign in to see your total and place the order.</Alert>}
 
               {/* Items */}
-              <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="items-title">
+              <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="items-title">
                 <Typography id="items-title" variant="h6" sx={{ fontWeight: 800, mb: 1 }}>1. Items</Typography>
                 {cart.items.map((item) => {
                   const line = lineOf(item.productId);
                   return (
-                    <Stack key={item.productId} direction="row" alignItems="center" spacing={1.5} sx={{ py: 1.25, borderBottom: '1px solid #F1F5F9' }}>
+                    <Stack key={item.productId} direction="row" alignItems="center" spacing={{ xs: 0.75, sm: 1.5 }} sx={{ py: 1.25, borderBottom: '1px solid #F1F5F9' }}>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography sx={{ fontWeight: 700 }} noWrap title={line?.name ?? item.name}>{line?.name ?? item.name}</Typography>
                         <Typography variant="caption" color="text.secondary">{line ? `${m(line.unitPrice)} each` : '…'}</Typography>
@@ -343,7 +374,7 @@ export default function OrderPage() {
                         <IconButton size="small" aria-label={`One more ${item.name}`} onClick={() => dispatch(updateQuantity({ productId: item.productId, quantity: item.quantity + 1 }))}>
                           <AddRounded fontSize="small" /></IconButton>
                       </Stack>
-                      <Typography sx={{ width: 96, textAlign: 'right', fontWeight: 800 }}>{line ? m(line.lineTotal) : '…'}</Typography>
+                      <Typography sx={{ minWidth: { xs: 64, sm: 96 }, textAlign: 'right', fontWeight: 800, whiteSpace: 'nowrap' }}>{line ? m(line.lineTotal) : '…'}</Typography>
                       <IconButton aria-label={`Remove ${item.name}`} onClick={() => dispatch(removeFromCart(item.productId))}><DeleteOutlineRounded /></IconButton>
                     </Stack>
                   );
@@ -352,7 +383,7 @@ export default function OrderPage() {
 
               {/* Address */}
               {delivery && (
-                <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="address-title">
+                <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="address-title">
                   <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
                     <LocalShippingOutlined color="primary" />
                     <Typography id="address-title" variant="h6" sx={{ fontWeight: 800 }}>2. Delivery address</Typography>
@@ -365,7 +396,7 @@ export default function OrderPage() {
                       ))}
                     </Stack>
                   )}
-                  <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+                  <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
                     {([
                       ['fullName', 'Full name', 'name'], ['phone', 'Phone', 'tel'], ['line1', 'House / street', 'address-line1'], ['line2', 'Area / landmark (optional)', 'address-line2'],
                       ['city', 'City', 'address-level2'], ['state', 'State', 'address-level1'], ['postalCode', 'PIN / postal code', 'postal-code'], ['country', 'Country', 'country-name'],
@@ -381,7 +412,7 @@ export default function OrderPage() {
               )}
 
               {/* Payment */}
-              <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="pay-title">
+              <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 4, border: '1px solid #E2E8F0' }} component="section" aria-labelledby="pay-title">
                 <Typography id="pay-title" variant="h6" sx={{ fontWeight: 800, mb: 2 }}>{delivery ? '3.' : '2.'} Payment</Typography>
                 {!quote && <Typography color="text.secondary">{quoting ? 'Loading payment options…' : 'Payment options appear with your total.'}</Typography>}
                 <Stack spacing={1.25} role="radiogroup" aria-label="Payment method">
@@ -427,7 +458,7 @@ export default function OrderPage() {
             </Stack>
 
             {/* Summary */}
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 4, border: '1px solid #E2E8F0', position: { md: 'sticky' }, top: { md: 24 } }} component="aside" aria-labelledby="summary-title">
+            <Paper elevation={0} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 4, border: '1px solid #E2E8F0', position: { md: 'sticky' }, top: { md: 24 } }} component="aside" aria-labelledby="summary-title">
               <Typography id="summary-title" variant="h6" sx={{ fontWeight: 800, mb: 1.5 }}>Order summary</Typography>
               <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
                 <TextField size="small" fullWidth placeholder="Coupon code" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
