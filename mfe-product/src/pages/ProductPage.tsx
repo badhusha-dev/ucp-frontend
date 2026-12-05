@@ -564,10 +564,10 @@ export default function ProductPage() {
         <Container maxWidth="xl">
           <Grid container alignItems="center" spacing={4}>
             <Grid item xs={12} md={8}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
                 <Chip
                   icon={<BoltRounded sx={{ color: '#F59E0B !important' }} />}
-                  label="UNIVERSAL COMMERCE 3.0"
+                  label="UNIVERSAL COMMERCE 2.0"
                   sx={{
                     bgcolor: 'rgba(245, 158, 11, 0.2)',
                     color: '#FBBF24',
