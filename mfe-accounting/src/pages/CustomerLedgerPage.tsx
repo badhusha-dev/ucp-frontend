@@ -476,7 +476,7 @@ export default function CustomerLedgerPage() {
           >
             Export Statement (CSV)
           </Button>
-          <IconButton
+          <IconButton aria-label="Refresh"
             onClick={() => {
               fetchOverview();
               fetchLedger(page);

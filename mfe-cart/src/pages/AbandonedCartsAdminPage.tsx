@@ -297,6 +297,7 @@ export default function AbandonedCartsAdminPage() {
                           <Tooltip key={idx} title={`${item.productName} (${item.quantity}x)`}>
                             <Avatar
                               src={item.imageUrl}
+                              alt={`${item.productName} (${item.quantity}x)`}
                               variant="rounded"
                               sx={{ width: 36, height: 36, bgcolor: '#1E293B' }}
                             >

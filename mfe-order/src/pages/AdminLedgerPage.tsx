@@ -70,8 +70,11 @@ interface AccountingDashboard {
   failedPaymentsCount: number;
   pendingTransactionsCount: number;
   pendingAmount: number;
-  flaggedDiscrepanciesCount: number;
-  unreconciledCount: number;
+  // Names the accounting dashboard API returns (AccountingDashboardDto).
+  failedOrPendingCount?: number;
+  failedOrPendingAmount?: number;
+  flaggedReconciliationCount?: number;
+  totalTransactionsCount?: number;
   disclaimer: string;
 }
 
@@ -262,7 +265,7 @@ export default function AdminLedgerPage() {
       const params: Record<string, any> = {};
       if (filterRefundStatus) params.status = filterRefundStatus;
       const res = await axios.get<AdminRefundRequest[]>('/api/accounting/admin/refunds', { params });
-      setRefundRequests(res.data || []);
+      setRefundRequests(Array.isArray(res.data) ? res.data : res.data?.content || []);
     } catch (err: any) {
       console.error('Failed to load refund requests', err);
     } finally {
@@ -644,10 +647,10 @@ export default function AdminLedgerPage() {
                     <FlagRounded sx={{ color: '#D97706' }} />
                   </Stack>
                   <Typography variant="h4" sx={{ fontWeight: 900, color: '#92400E', my: 1 }}>
-                    {dashboard.flaggedDiscrepanciesCount} Entries
+                    {(dashboard.flaggedReconciliationCount ?? 0).toLocaleString()}
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#B45309' }}>
-                    Transactions marked for audit investigation
+                    Ledger entries flagged in reconciliation
                   </Typography>
                 </Card>
               </Grid>
@@ -656,31 +659,31 @@ export default function AdminLedgerPage() {
               <Grid item xs={12} sm={6} md={4}>
                 <Card elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}>
                   <Typography variant="overline" sx={{ color: '#64748B', fontWeight: 700 }}>
-                    PENDING SETTLEMENTS
+                    PENDING OR FAILED PAYMENTS
                   </Typography>
                   <Typography variant="h4" sx={{ fontWeight: 900, color: '#0F172A', my: 1 }}>
-                    {dashboard.pendingTransactionsCount} Pending
+                    {(dashboard.failedOrPendingCount ?? 0).toLocaleString()}
                     <Typography component="span" variant="subtitle2" sx={{ ml: 1, color: '#64748B' }}>
-                      ({formatMoney(Number(dashboard.pendingAmount))})
+                      ({formatMoney(Number(dashboard.failedOrPendingAmount ?? 0))})
                     </Typography>
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#64748B' }}>
-                    Payment intents awaiting gateway webhook confirmation
+                    Payments not yet confirmed, or that failed
                   </Typography>
                 </Card>
               </Grid>
 
-              {/* Unreconciled Count */}
+              {/* Transactions in the books */}
               <Grid item xs={12} sm={6} md={4}>
                 <Card elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}>
                   <Typography variant="overline" sx={{ color: '#64748B', fontWeight: 700 }}>
-                    UNRECONCILED RECORDS
+                    TRANSACTIONS RECORDED
                   </Typography>
                   <Typography variant="h4" sx={{ fontWeight: 900, color: '#0F172A', my: 1 }}>
-                    {dashboard.unreconciledCount} Records
+                    {(dashboard.totalTransactionsCount ?? 0).toLocaleString()}
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#64748B' }}>
-                    Awaiting monthly subledger sign-off
+                    Ledger entries posted so far
                   </Typography>
                 </Card>
               </Grid>

@@ -12,6 +12,7 @@ import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { businessCurrency, displayRates, formatMoney } from '@ecommerce/shared-library';
+import { AgeingPage, BalanceSheetPage, DayBookPage, GstSummaryPage, ProfitLossPage, TrialBalancePage, VouchersPage } from './BooksPages';
 import { PLACES_OF_SUPPLY, gstinProblem, isHsnCode, lastMonth, placeName, rateProblem, suggestedRate, toBase } from './accountingModel';
 
 const api = axios.create(); // Same origin: nginx (containers) and the Vite dev proxy forward /api to the gateway.
@@ -319,7 +320,7 @@ export function ImportExportPage() {
 
 export function AccountingAdminApp() {
   const location=useLocation();const navigate=useNavigate();const pathname=location.pathname.replace(/\/$/,'');const base=pathname.startsWith('/accounting')?'/accounting':'';const route=pathname.slice(base.length)||'/';
-  const links: [string,string][]=[['/','Overview'],['/invoices','Invoices'],['/journals','Journals'],['/journal-approvals','Journal approvals'],['/accounts','Accounts'],['/periods','Periods'],['/reports','Reports'],['/reconciliation','Reconciliation'],['/gst','GST returns'],['/import-export','Import / export']];
+  const links: [string,string][]=[['/','Overview'],['/vouchers','Vouchers'],['/day-book','Day book'],['/invoices','Invoices'],['/journals','Journals'],['/journal-approvals','Journal approvals'],['/accounts','Accounts'],['/trial-balance','Trial balance'],['/profit-loss','Profit & loss'],['/balance-sheet','Balance sheet'],['/ageing','Ageing'],['/gst-summary','GST summary'],['/periods','Periods'],['/reports','Reports'],['/reconciliation','Reconciliation'],['/gst','GST returns'],['/import-export','Import / export']];
   const visibleLinks=links.filter(([path])=>path==='/periods'
     ? hasAccountingPermission('accounting:write')||hasAccountingPermission('accounting:approve')
     : path==='/import-export'
@@ -329,7 +330,8 @@ export function AccountingAdminApp() {
       : hasAccountingPermission('accounting:read'));
   const active=visibleLinks.some(([p])=>p===route)?route:'/';
   const routeVisible=visibleLinks.some(([p])=>p===route);
+  const bookPages: Record<string, React.ReactNode> = { '/vouchers': <VouchersPage/>, '/day-book': <DayBookPage/>, '/trial-balance': <TrialBalancePage/>, '/profit-loss': <ProfitLossPage/>, '/balance-sheet': <BalanceSheetPage/>, '/ageing': <AgeingPage/>, '/gst-summary': <GstSummaryPage/> };
   return <Box sx={{maxWidth:1440,mx:'auto',p:{xs:1,md:3}}}><Paper variant="outlined" sx={{mb:3,borderRadius:3}}><Tabs value={active} onChange={(_,value)=>navigate(`${base}${value==='/'?'':value}`)} variant="scrollable" scrollButtons="auto">{visibleLinks.map(([to,label])=><Tab key={to} value={to} label={label}/>)}</Tabs></Paper>
-    {!routeVisible ? <Alert severity="info">Your assigned accounting role does not include this workspace.</Alert> : route==='/invoices'?<InvoicesPage/>:route==='/journals'?<JournalPage/>:route==='/journal-approvals'?<JournalApprovalsPage/>:route==='/accounts'?<ChartOfAccountsPage/>:route==='/periods'?<AccountingPeriodsPage/>:route==='/reports'?<ReportsPage/>:route==='/reconciliation'?<ReconciliationPage/>:route==='/gst'?<GstReturnsPage/>:route==='/import-export'?<ImportExportPage/>:<FinanceOverviewPage/>}
+    {!routeVisible ? <Alert severity="info">Your assigned accounting role does not include this workspace.</Alert> : bookPages[route] ? bookPages[route] : route==='/invoices'?<InvoicesPage/>:route==='/journals'?<JournalPage/>:route==='/journal-approvals'?<JournalApprovalsPage/>:route==='/accounts'?<ChartOfAccountsPage/>:route==='/periods'?<AccountingPeriodsPage/>:route==='/reports'?<ReportsPage/>:route==='/reconciliation'?<ReconciliationPage/>:route==='/gst'?<GstReturnsPage/>:route==='/import-export'?<ImportExportPage/>:<FinanceOverviewPage/>}
   </Box>;
 }

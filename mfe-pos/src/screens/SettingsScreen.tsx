@@ -182,7 +182,7 @@ export function SettingsScreen({ me, onSaved }: Props) {
                     <TableCell>{r.openShiftId ? <Chip size="small" color="success" label={`Open · ${r.openShiftBy ?? ''}`} /> : <Chip size="small" label={r.active ? 'Idle' : 'Off'} />}</TableCell>
                     <TableCell align="right">
                       <Tooltip title={r.openShiftId ? 'Close the open shift first' : r.active ? 'Turn off' : 'Turn on'}>
-                        <span><Switch checked={r.active} disabled={!!r.openShiftId && r.active}
+                        <span><Switch checked={r.active} disabled={!!r.openShiftId && r.active} inputProps={{ 'aria-label': `Register ${r.name} on` }}
                           onChange={(e) => void run(() => posApi.updateRegister(r.id, { active: e.target.checked }), e.target.checked ? 'Register turned on.' : 'Register turned off.')} /></span>
                       </Tooltip>
                     </TableCell>

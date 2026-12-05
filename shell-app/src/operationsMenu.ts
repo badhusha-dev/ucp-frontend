@@ -38,7 +38,6 @@ export const OPERATIONS_ITEMS: readonly OperationsItem[] = [
 export const MOVED_TO_SUPER_ADMIN: readonly { path: string; label: string }[] = [
   { path: '/products/storefront', label: 'Storefront Management' },
   { path: '/error-stack', label: 'Error Stack' },
-  { path: '/profile/team', label: 'Client Team' },
   { path: '/profile/currency', label: 'Currency Settings' },
 ];
 

@@ -134,7 +134,7 @@ export default function LoyaltyAdminPage() {
 
       <Paper sx={{ bgcolor: '#111827', border: '1px solid #1E293B', borderRadius: 3, p: 2, mb: 3 }}>
         <Box sx={{ mb: 1.5 }}><Typography variant="h6" sx={{ color: '#fff', fontWeight: 600 }}>Tier rules</Typography><Typography variant="body2" sx={{ color: '#9ca3af' }}>Adjust thresholds and benefits. Tier identities are built into the program.</Typography></Box>
-        <Table size="small"><TableHead><TableRow><TableCell sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Tier</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Lifetime points</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Earn multiplier</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Discount bonus</TableCell><TableCell sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Perks</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Action</TableCell></TableRow></TableHead><TableBody>{tierRules.map(rule => <TableRow key={rule.tier} hover><TableCell sx={{ color: TIER_COLORS[rule.tier], borderColor: '#1E293B', fontWeight: 700 }}>{rule.tier}</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{rule.minLifetimePoints.toLocaleString()}</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{Number(rule.multiplier).toFixed(2)}×</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{Number(rule.discountPercentBonus || 0).toFixed(2)}%</TableCell><TableCell sx={{ color: '#9ca3af', borderColor: '#1E293B' }}>{rule.perksDescription || '—'}</TableCell><TableCell align="right" sx={{ borderColor: '#1E293B' }}><Button size="small" onClick={() => startTierEdit(rule)}>Edit</Button></TableCell></TableRow>)}</TableBody></Table>
+        <Box sx={{ overflowX: 'auto' }}><Table size="small"><TableHead><TableRow><TableCell sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Tier</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Lifetime points</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Earn multiplier</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Discount bonus</TableCell><TableCell sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Perks</TableCell><TableCell align="right" sx={{ color: '#6b7280', borderColor: '#1E293B' }}>Action</TableCell></TableRow></TableHead><TableBody>{tierRules.map(rule => <TableRow key={rule.tier} hover><TableCell sx={{ color: TIER_COLORS[rule.tier], borderColor: '#1E293B', fontWeight: 700 }}>{rule.tier}</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{rule.minLifetimePoints.toLocaleString()}</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{Number(rule.multiplier).toFixed(2)}×</TableCell><TableCell align="right" sx={{ color: '#d1d5db', borderColor: '#1E293B' }}>{Number(rule.discountPercentBonus || 0).toFixed(2)}%</TableCell><TableCell sx={{ color: '#9ca3af', borderColor: '#1E293B' }}>{rule.perksDescription || '—'}</TableCell><TableCell align="right" sx={{ borderColor: '#1E293B' }}><Button size="small" onClick={() => startTierEdit(rule)}>Edit</Button></TableCell></TableRow>)}</TableBody></Table></Box>
       </Paper>
 
       {/* Tier Distribution */}
@@ -167,7 +167,7 @@ export default function LoyaltyAdminPage() {
         <Box sx={{ p: 2, borderBottom: '1px solid #1E293B' }}>
           <Typography variant="h6" sx={{ color: '#fff', fontWeight: 600 }}>All Loyalty Accounts</Typography>
         </Box>
-        <Table size="small">
+        <Box sx={{ overflowX: 'auto' }}><Table size="small">
           <TableHead>
             <TableRow>
               <TableCell sx={{ color: '#6b7280', borderColor: '#1E293B' }}>User ID</TableCell>
@@ -211,7 +211,7 @@ export default function LoyaltyAdminPage() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </Table></Box>
       </Paper>
 
       {/* Bonus Dialog */}

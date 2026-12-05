@@ -108,6 +108,14 @@ export default function CartPage() {
       const cartRes = await axios.get('/api/cart', { headers });
       if (cartRes.data && cartRes.data.items) {
         setBackendItems(cartRes.data.items);
+        // The saved cart can hold items this browser has not seen (added on another device, or browser storage was
+        // cleared). Copy them into the browser cart, which checkout reads, so both pages show the same items.
+        for (const item of cartRes.data.items as BackendCartItem[]) {
+          if (reduxCart?.items?.some((i: any) => i.productId === item.productId)) continue;
+          dispatch(addToCart({ productId: item.productId, name: item.productName, price: Number(item.unitPrice) || 0,
+            ...(item.sku ? { sku: item.sku } : {}), ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}) }));
+          if (item.quantity > 1) dispatch(updateQuantity({ productId: item.productId, quantity: item.quantity }));
+        }
       }
 
       // Fetch live stock validation against inventory-service
@@ -393,7 +401,7 @@ export default function CartPage() {
                       {/* Quantity Controls */}
                       <Grid item xs={6} sm={2.5}>
                         <Stack direction="row" alignItems="center" spacing={1}>
-                          <IconButton
+                          <IconButton aria-label={`Decrease quantity of ${item.productName}`}
                             size="small"
                             onClick={() => handleQuantityChange(item.productId, item.quantity - 1, item.id)}
                             sx={{
@@ -407,7 +415,7 @@ export default function CartPage() {
                           <Typography sx={{ fontWeight: 800, color: '#F8FAFC', minWidth: 28, textAlign: 'center' }}>
                             {item.quantity}
                           </Typography>
-                          <IconButton
+                          <IconButton aria-label={`Increase quantity of ${item.productName}`}
                             size="small"
                             onClick={() => handleQuantityChange(item.productId, item.quantity + 1, item.id)}
                             sx={{
@@ -431,7 +439,7 @@ export default function CartPage() {
                         </Typography>
 
                         <Tooltip title="Remove item">
-                          <IconButton
+                          <IconButton aria-label={`Remove ${item.productName} from the cart`}
                             size="small"
                             onClick={() => handleRemoveItem(item.productId, item.id)}
                             sx={{ color: '#64748B', mt: 0.5, '&:hover': { color: '#EF4444' } }}
@@ -521,7 +529,7 @@ export default function CartPage() {
               <Stack direction="row" spacing={1} justifyContent="center" alignItems="center" sx={{ mt: 2.5 }}>
                 <LockRounded sx={{ fontSize: 16, color: '#64748B' }} />
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600 }}>
-                  256-Bit SSL Encrypted &bull; Zero-Trust Saga Protected
+                  Secure checkout &bull; You can review everything before you pay
                 </Typography>
               </Stack>
             </Paper>

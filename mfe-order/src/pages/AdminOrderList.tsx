@@ -8,9 +8,8 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  MenuItem,
-  Select,
   CircularProgress,
+  Alert,
   Box,
   Container,
   Grid,
@@ -46,6 +45,9 @@ axios.interceptors.request.use((config) => {
   return config;
 });
 
+/** Orders paid or placed but not yet handed to a carrier. */
+const PENDING_DISPATCH = ['PENDING', 'PLACED', 'CONFIRMED', 'PAYMENT_CONFIRMED', 'PROCESSING', 'READY_FOR_FULFILLMENT', 'PARTIALLY_FULFILLED'];
+
 interface Order {
   id: number;
   userId: number;
@@ -67,23 +69,21 @@ export default function AdminOrderList() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [loadError, setLoadError] = useState('');
 
   const fetchOrders = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await axios.get('/api/orders');
-      setOrders(res.data);
-    } catch (err) {
-      console.warn('Failed to fetch from backend API, seeding demo order records for admin suite:', err);
-      // Demo order records for resilient operations inspection
-      const demoOrders: Order[] = [
-        { id: 10421, userId: 1, status: 'DELIVERED', totalAmount: 499.50, createdAt: new Date(Date.now() - 86400000 * 3).toISOString() },
-        { id: 10422, userId: 2, status: 'SHIPPED', totalAmount: 189.99, createdAt: new Date(Date.now() - 86400000 * 2).toISOString() },
-        { id: 10423, userId: 3, status: 'PLACED', totalAmount: 329.00, createdAt: new Date(Date.now() - 86400000).toISOString() },
-        { id: 10424, userId: 1, status: 'PENDING', totalAmount: 79.99, createdAt: new Date().toISOString() },
-        { id: 10425, userId: 4, status: 'CANCELLED', totalAmount: 149.00, createdAt: new Date(Date.now() - 86400000 * 4).toISOString() },
-      ];
-      setOrders(demoOrders);
+      const list: Order[] = Array.isArray(res.data) ? res.data : res.data?.content ?? [];
+      // Newest first, so today's work is at the top.
+      setOrders([...list].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id));
+    } catch (err: any) {
+      setOrders([]);
+      setLoadError(err?.response?.status === 403
+        ? 'You do not have permission to see all orders.'
+        : 'The orders could not be loaded. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -93,23 +93,10 @@ export default function AdminOrderList() {
     fetchOrders();
   }, []);
 
-  const handleStatusChange = async (orderId: number, newStatus: string) => {
-    // Optimistic UI update
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
-    );
-
-    try {
-      await axios.put(`/api/orders/${orderId}/status`, { status: newStatus });
-    } catch (err) {
-      console.warn('Backend update failed, keeping optimistic status:', err);
-    }
-  };
-
   // Metrics
   const metrics = useMemo(() => {
     const totalRev = orders.reduce((sum, o) => sum + (o.status !== 'CANCELLED' ? o.totalAmount : 0), 0);
-    const pendingCount = orders.filter((o) => o.status === 'PENDING' || o.status === 'PLACED').length;
+    const pendingCount = orders.filter((o) => PENDING_DISPATCH.includes(o.status)).length;
     const deliveredCount = orders.filter((o) => o.status === 'DELIVERED').length;
     return {
       revenue: totalRev,
@@ -118,6 +105,9 @@ export default function AdminOrderList() {
       delivered: deliveredCount,
     };
   }, [orders]);
+
+  // Every status that occurs, so no order is unreachable from the filter.
+  const statusOptions = useMemo(() => ['ALL', ...Array.from(new Set(orders.map((o) => o.status))).sort()], [orders]);
 
   // Filtering
   const filteredOrders = useMemo(() => {
@@ -292,7 +282,7 @@ export default function AdminOrderList() {
 
             <Grid item xs={12} md={7}>
               <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', py: 0.5 }}>
-                {['ALL', 'PENDING', 'PLACED', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((st) => (
+                {statusOptions.map((st) => (
                   <Chip
                     key={st}
                     label={st}
@@ -323,6 +313,9 @@ export default function AdminOrderList() {
             overflow: 'hidden',
           }}
         >
+          {loadError && (
+            <Alert severity="error" sx={{ m: 2 }} action={<Button color="inherit" size="small" onClick={fetchOrders}>Retry</Button>}>{loadError}</Alert>
+          )}
           {loading ? (
             <Box sx={{ py: 8, textAlign: 'center' }}>
               <CircularProgress sx={{ color: '#4F46E5' }} />
@@ -337,7 +330,7 @@ export default function AdminOrderList() {
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>AMOUNT</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>CURRENT STATUS</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569', textAlign: 'right' }}>
-                    QUICK ACTION
+                    ACTION
                   </TableCell>
                 </TableRow>
               </TableHead>
@@ -399,24 +392,10 @@ export default function AdminOrderList() {
                       </TableCell>
 
                       <TableCell align="right">
-                        <Select
-                          value={order.status}
-                          onChange={(e) => handleStatusChange(order.id, e.target.value)}
-                          size="small"
-                          sx={{
-                            borderRadius: 2,
-                            fontSize: '0.85rem',
-                            fontWeight: 600,
-                            minWidth: 140,
-                            bgcolor: '#F8FAFC',
-                          }}
-                        >
-                          <MenuItem value="PENDING">PENDING</MenuItem>
-                          <MenuItem value="PLACED">PLACED</MenuItem>
-                          <MenuItem value="SHIPPED">SHIPPED</MenuItem>
-                          <MenuItem value="DELIVERED">DELIVERED</MenuItem>
-                          <MenuItem value="CANCELLED">CANCELLED</MenuItem>
-                        </Select>
+                        <Button size="small" variant="outlined" href={`/orders/control?order=${order.id}`}
+                          aria-label={`Open order ${order.id} in Order Management`} sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 700 }}>
+                          Open order
+                        </Button>
                       </TableCell>
                     </TableRow>
                   );

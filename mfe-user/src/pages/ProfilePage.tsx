@@ -236,7 +236,7 @@ export default function ProfilePage() {
               />
               <Chip
                 icon={<ShieldRounded sx={{ color: '#FBBF24 !important' }} />}
-                label="Zero-Trust Verified"
+                label="Signed in"
                 size="small"
                 sx={{
                   bgcolor: 'rgba(245, 158, 11, 0.2)',
@@ -313,10 +313,10 @@ export default function ProfilePage() {
               </Box>
               <Box>
                 <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A' }}>
-                  Tier 1
+                  {profile?.active === false ? 'Suspended' : 'Active'}
                 </Typography>
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600 }}>
-                  Vault Encrypted Member
+                  Account status
                 </Typography>
               </Box>
             </Box>
@@ -338,7 +338,7 @@ export default function ProfilePage() {
         >
           <Tab icon={<ShoppingBagOutlined />} iconPosition="start" label={`Order History (${orders.length})`} />
           <Tab icon={<PersonOutlineRounded />} iconPosition="start" label="Account Details" />
-          <Tab icon={<SecurityRounded />} iconPosition="start" label="Security & Vault" />
+          <Tab icon={<SecurityRounded />} iconPosition="start" label="Security" />
         </Tabs>
 
         {/* Tab 0: Order History Showcase */}
@@ -494,41 +494,18 @@ export default function ProfilePage() {
           </Box>
         )}
 
-        {/* Tab 2: Security & Vault */}
+        {/* Tab 2: Security. The real controls live on their own page. */}
         {tabIndex === 2 && (
           <Box sx={{ p: 4 }}>
             <Typography variant="h6" sx={{ fontWeight: 800, mb: 1 }}>
-              Security, Encryption & Session Management
+              Password and sign-in
             </Typography>
             <Typography variant="body2" sx={{ color: '#64748B', mb: 3 }}>
-              This identity is authenticated via Spring Cloud Gateway with Vault-backed secrets.
+              Change your password and see the devices where you are signed in. If you think someone else knows your password, change it there and sign out your other devices.
             </Typography>
-
-            <Grid container spacing={3}>
-              <Grid item xs={12} md={6}>
-                <Card sx={{ p: 3, border: '1px solid #E2E8F0' }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0F172A', mb: 1 }}>
-                    HashiCorp Vault Secret Engine
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: '#64748B', mb: 2 }}>
-                    Your session keys and symmetric JWT signature are verified against dynamic keys in HashiCorp Vault KV-v2 (`secret/`).
-                  </Typography>
-                  <Chip label="ACTIVE & ENCRYPTED" color="success" size="small" sx={{ fontWeight: 800 }} />
-                </Card>
-              </Grid>
-
-              <Grid item xs={12} md={6}>
-                <Card sx={{ p: 3, border: '1px solid #E2E8F0' }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0F172A', mb: 1 }}>
-                    Mutual TLS (mTLS) Inter-Service Communication
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: '#64748B', mb: 2 }}>
-                    All backend API routing is encrypted with TLSv1.3 and AEAD cipher suites (`TLS_AES_128_GCM_SHA256`).
-                  </Typography>
-                  <Chip label="TLSv1.3 ENFORCED" color="primary" size="small" sx={{ fontWeight: 800 }} />
-                </Card>
-              </Grid>
-            </Grid>
+            <Button variant="contained" href="/profile/security" startIcon={<SecurityRounded />}>
+              Open security settings
+            </Button>
           </Box>
         )}
       </Paper>

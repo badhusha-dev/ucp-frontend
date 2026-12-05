@@ -2,8 +2,8 @@ import { ApplicationGate, CurrencySwitcher } from '@ecommerce/shared-library';
 import { MovedToSuperAdmin } from '@ecommerce/shared-library/src/ui/MovedToSuperAdmin';
 import ApplicationsPage from './pages/ApplicationsPage';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages';
-import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Link as RouterLink, useNavigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { BrowserRouter, Routes, Route, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   AppBar,
   Toolbar,
@@ -57,7 +57,10 @@ import {
   PointOfSaleRounded,
 } from '@mui/icons-material';
 import { Provider, useDispatch, useSelector } from 'react-redux';
-import { store, logout, ProtectedRoute, ANY_SIGNED_IN, initGlobalErrorHandlers, readApplicationSession } from '@ecommerce/shared-library';
+import {
+  store, logout, ProtectedRoute, ANY_SIGNED_IN, initGlobalErrorHandlers, readApplicationSession, storeApplicationSession,
+  exchangeForApplication, fetchMyApplications, workspacesFor, isUsablePlatformToken,
+} from '@ecommerce/shared-library';
 import type { RootState } from '@ecommerce/shared-library';
 import { marketplaceTheme } from './theme';
 import HomePage from './pages/HomePage';
@@ -126,6 +129,35 @@ const ProcurementApp = lazy(() => import('procurement_mfe/App').catch(() => ({ d
 
 initGlobalErrorHandlers('shell-app');
 
+// Client applications whose session may read /api/tenant/modules, most common first.
+const MODULE_SESSION_APPS = ['ECOMMERCE_ADMIN', 'ACCOUNTING', 'INVENTORY', 'RETAIL_POS', 'CRM', 'DELIVERY_OPS', 'QUALITY_CENTER', 'CUSTOMER_SUPPORT'] as const;
+
+const storedModuleToken = (): string | null =>
+  MODULE_SESSION_APPS.map((code) => readApplicationSession(code, sessionStorage)?.token).find((t): t is string => Boolean(t)) ?? null;
+
+/**
+ * A client application token to read the person's menu with. Uses a session already open; otherwise, when the
+ * account has exactly one client workspace, opens it the way ApplicationGate does (token exchange, no password).
+ * With several workspaces it waits until the person picks one on a gated screen. Null when none is available.
+ */
+async function moduleSessionToken(): Promise<string | null> {
+  const stored = storedModuleToken();
+  if (stored) return stored;
+  const platform = localStorage.getItem('jwt_token');
+  if (!platform || !isUsablePlatformToken(platform)) return null;
+  const mine = await fetchMyApplications(platform);
+  for (const code of MODULE_SESSION_APPS) {
+    const workspaces = workspacesFor(mine, code);
+    if (workspaces.length > 1) return null;
+    if (workspaces.length === 1) {
+      const session = await exchangeForApplication({ applicationCode: code, tenantSlug: workspaces[0].slug }, platform);
+      storeApplicationSession(session, sessionStorage);
+      return session.token;
+    }
+  }
+  return null;
+}
+
 function Navigation() {
   const { isAuthenticated, user } = useSelector((state: RootState) => state.auth);
   const cart = useSelector((state: RootState) => state.cart);
@@ -143,17 +175,33 @@ function Navigation() {
     if (user?.role === 'MANAGER') return ['users:read','users:manage','roles:manage','accounting:read','accounting:write','accounting:approve','accounting:reconcile','accounting:import','accounting:export','crm:read','crm:manage','inventory:read','inventory:manage','stock:read','stock:manage','analytics:read','loyalty:manage','orders:manage','procurement:read','procurement:manage','errors:manage'].includes(permission);
     return false;
   };
-  // Module access: fetch the tenant's allowed modules from the backend once per session.
+  // Module access: the Operations items this person may see (the client's list, narrowed by their own if an
+  // administrator set one). Read with a client application session (see moduleSessionToken); checked again on each
+  // page change, and whenever that session's token changes. Fails open (null = all items); the server still checks.
+  const { pathname } = useLocation();
   const [allowedModules, setAllowedModules] = useState<string[] | null>(null);
+  const [modulesToken, setModulesToken] = useState<string | null>(null);
+  const exchangeTried = useRef(false);
   useEffect(() => {
-    if (!isAuthenticated) return;
-    const session = readApplicationSession('ECOMMERCE_ADMIN', sessionStorage);
-    if (!session?.token) return;                               // not yet exchanged for the application
-    fetch('/api/tenant/modules', { headers: { Authorization: 'Bearer ' + session.token } })
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data) setAllowedModules(data.allowedModules ?? null); })
-      .catch(() => {});                                        // fail open: null = all allowed
-  }, [isAuthenticated]);
+    if (!isAuthenticated) { setAllowedModules(null); setModulesToken(null); exchangeTried.current = false; return undefined; }
+    const stored = storedModuleToken();
+    if (stored ? stored === modulesToken : exchangeTried.current) return undefined;
+    exchangeTried.current = true;
+    // A page change while this runs must not drop the answer: apply it while its session is still the stored one.
+    moduleSessionToken()
+      .then((token) => token
+        ? fetch('/api/tenant/modules', { headers: { Authorization: 'Bearer ' + token } })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => ({ token, data }))
+        : null)
+      .then((result) => {
+        if (!result || storedModuleToken() !== result.token) return;
+        setModulesToken(result.token);
+        if (result.data) setAllowedModules(result.data.allowedModules ?? null);
+      })
+      .catch(() => {});
+    return undefined;
+  }, [isAuthenticated, pathname, modulesToken]);
 
   // Shown whenever at least one Operations item is: order, returns, pricing, storefront and catalog roles included.
   const canViewOperations = canViewOperationsMenu(hasPermission, allowedModules);
@@ -242,9 +290,10 @@ function Navigation() {
             color: '#0F172A',
           }}
         />
-        {/* The full line wraps to three rows on a phone; there it keeps only the offer. */}
-        <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>⚡ Modular Microfrontend Storefront &bull; Zero-Trust Checkout &bull; Free Global Shipping &bull; Use code <strong>UNIVERSAL20</strong> for 20% off</Box>
-        <Box component="span" sx={{ display: { xs: 'inline', md: 'none' } }}>Use code <strong>UNIVERSAL20</strong> for 20% off</Box>
+        {/* Only what every shopper can rely on: no offer codes or shipping promises that checkout might not honour.
+            The full line wraps to three rows on a phone; there it keeps the short version. */}
+        <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>Secure checkout &bull; Cash on delivery, UPI or bank transfer &bull; Track every order &bull; Request returns from your order history</Box>
+        <Box component="span" sx={{ display: { xs: 'inline', md: 'none' } }}>Secure checkout &bull; Track every order</Box>
       </Box>
 
       {/* Main Navigation Bar */}
@@ -263,6 +312,7 @@ function Navigation() {
             <Box
               component={RouterLink}
               to="/"
+              aria-label="Universal Commerce home"
               sx={{
                 display: 'flex',
                 alignItems: 'center',
@@ -304,7 +354,7 @@ function Navigation() {
                   UNIVERSAL COMMERCE
                 </Typography>
                 <Typography variant="caption" sx={{ color: '#06B6D4', fontWeight: 800, letterSpacing: '0.12em', fontSize: '0.65rem', display: { xs: 'block', lg: 'none', xl: 'block' } }}>
-                  MICROFRONTEND STOREFRONT
+                  ONLINE STORE
                 </Typography>
               </Box>
             </Box>
@@ -622,7 +672,7 @@ function Footer() {
                 UNIVERSAL COMMERCE
               </Typography>
               <Typography variant="caption" sx={{ color: '#06B6D4', fontWeight: 700, letterSpacing: '0.08em' }}>
-                MICROFRONTEND STOREFRONT
+                ONLINE STORE
               </Typography>
             </Box>
           </Box>
@@ -631,19 +681,19 @@ function Footer() {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <SecurityRounded sx={{ color: '#10B981', fontSize: 20 }} />
               <Typography variant="body2" sx={{ color: '#CBD5E1', fontWeight: 600 }}>
-                Zero-Trust Istio mTLS Hardened
+                Secure sign-in and checkout
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <SupportAgentRounded sx={{ color: '#F59E0B', fontSize: 20 }} />
               <Typography variant="body2" sx={{ color: '#CBD5E1', fontWeight: 600 }}>
-                24/7 SLA Telemetry Monitored
+                Track every order from your account
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <LocalShippingOutlined sx={{ color: '#818CF8', fontSize: 20 }} />
               <Typography variant="body2" sx={{ color: '#CBD5E1', fontWeight: 600 }}>
-                Kafka Asynchronous Event Stream
+                Delivery charges shown before you pay
               </Typography>
             </Box>
           </Stack>
@@ -653,15 +703,23 @@ function Footer() {
 
         <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
           <Typography variant="caption" sx={{ color: '#64748B' }}>
-            &copy; 2026 Universal Commerce Storefront. Enterprise Microfrontends &amp; Spring Boot 3 Distributed System.
-          </Typography>
-          <Typography variant="caption" sx={{ color: '#64748B' }}>
-            Webpack Module Federation &bull; Istio Service Mesh &bull; ArgoCD GitOps &bull; Flagger Progressive Canary
+            &copy; 2026 Universal Commerce. All rights reserved.
           </Typography>
         </Box>
       </Container>
     </Box>
   );
+}
+
+// User admin and team access need an administrator; the rest of /profile is for anyone signed in.
+// One splat route, so the user app's own routes see "/admin" and "/menu-access". An exact parent route such as
+// "/profile/admin" leaves them "/", which showed the profile page instead.
+function ProfileRoutes() {
+  const { pathname } = useLocation();
+  if (/^\/profile\/(admin|team|menu-access)(\/|$)/.test(pathname)) {
+    return <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SUPER_ADMIN']} requiredPermission="roles:manage"><UserApp /></ProtectedRoute>;
+  }
+  return <ProtectedRoute allowedRoles={[ANY_SIGNED_IN]}><UserApp /></ProtectedRoute>;
 }
 
 function App() {
@@ -710,19 +768,7 @@ function App() {
                     }
                   />
 
-                  <Route
-                    path="/profile/admin"
-                    element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'SUPER_ADMIN']} requiredPermission="roles:manage"><UserApp /></ProtectedRoute>}
-                  />
-
-                  <Route
-                    path="/profile/*"
-                    element={
-                      <ProtectedRoute allowedRoles={[ANY_SIGNED_IN]}>
-                        <UserApp />
-                      </ProtectedRoute>
-                    }
-                  />
+                  <Route path="/profile/*" element={<ProfileRoutes />} />
 
                   {/* Dedicated Inventory Service MFE */}
                   <Route
