@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Box, List, ListItemButton, ListItemText, Paper, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
+import SectionMenu from '../control/SectionMenu';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@ecommerce/shared-library';
 import { can as hasPermission, visibleMenu } from './returnsModel';
@@ -38,14 +39,10 @@ export default function ReturnsConsole() {
 
   return (
     <Box sx={{ display: 'flex', gap: 2, p: { xs: 1, md: 3 }, flexDirection: { xs: 'column', md: 'row' } }}>
-      <Paper variant="outlined" sx={{ minWidth: 250, alignSelf: 'flex-start' }}>
-        <Typography variant="overline" sx={{ px: 2, pt: 1, display: 'block' }}>Returns &amp; Refunds</Typography>
-        <List dense>{menu.map((m) => (
-          <ListItemButton key={m.id} selected={returnId === null && m.id === current} onClick={() => { setScreen(m.id); setReturnId(null); }}><ListItemText primary={m.label} /></ListItemButton>
-        ))}</List>
-      </Paper>
+      <SectionMenu title="Returns & Refunds" items={menu} selected={returnId === null ? current ?? null : null}
+        onSelect={(id) => { setScreen(id); setReturnId(null); }} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        {returnId === null && <Typography variant="h5" gutterBottom>{item?.label}</Typography>}
+        {returnId === null && <Typography variant="h5" component="h1" gutterBottom>{item?.label}</Typography>}
         {body}
       </Box>
     </Box>

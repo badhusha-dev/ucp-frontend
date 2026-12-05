@@ -237,7 +237,7 @@ function ModuleConfigPanel({ token, tenantId }: { token: string; tenantId: strin
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={2}>
         <Box>
           <Typography variant="h6" fontWeight={800}>Module access</Typography>
-          <Typography variant="body2" color="text.secondary">Choose which operations menu items this client can see. Unchecked modules are hidden from the client\u2019s admin panel.</Typography>
+          <Typography variant="body2" color="text.secondary">Choose which operations menu items this client can see. Unchecked modules are hidden from the client’s admin panel.</Typography>
         </Box>
         <Button variant="contained" startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveRounded />}
           disabled={saving} onClick={() => void save()} sx={{ textTransform: 'none', fontWeight: 800, alignSelf: { sm: 'center' } }}>

@@ -1,4 +1,4 @@
-export declare const APPLICATION_CODES: readonly ["SUPER_ADMIN", "ECOMMERCE_ADMIN", "STOREFRONT", "INVENTORY", "ACCOUNTING", "DELIVERY_OPS", "VENDOR_PORTAL", "CRM", "QUALITY_CENTER", "CUSTOMER_SUPPORT"];
+export declare const APPLICATION_CODES: readonly ["SUPER_ADMIN", "ECOMMERCE_ADMIN", "STOREFRONT", "INVENTORY", "ACCOUNTING", "DELIVERY_OPS", "VENDOR_PORTAL", "CRM", "QUALITY_CENTER", "CUSTOMER_SUPPORT", "RETAIL_POS"];
 export type ApplicationCode = (typeof APPLICATION_CODES)[number];
 export type ApplicationStatus = 'ACTIVE' | 'PLANNED';
 export interface ApplicationDefinition {

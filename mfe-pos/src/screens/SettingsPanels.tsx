@@ -163,7 +163,7 @@ export function TablesPanel({ onError, onNotice }: PanelProps) {
                 <TableCell>{t.openOrder ? <Chip size="small" color="warning" label="Occupied" /> : <Chip size="small" label={t.active ? 'Free' : 'Off'} />}</TableCell>
                 <TableCell align="right">
                   <Tooltip title={t.openOrder ? 'Settle or cancel the open order first' : t.active ? 'Turn off' : 'Turn on'}>
-                    <span><Switch checked={t.active} disabled={!!t.openOrder && t.active}
+                    <span><Switch checked={t.active} disabled={!!t.openOrder && t.active} inputProps={{ 'aria-label': `Table ${t.name} on` }}
                       onChange={(e) => void run(() => posApi.updateTable(t.id, { active: e.target.checked }), e.target.checked ? 'Table turned on.' : 'Table turned off.')} /></span>
                   </Tooltip>
                 </TableCell>

@@ -14,6 +14,7 @@ export const APPLICATION_CODES = [
     'CRM',
     'QUALITY_CENTER',
     'CUSTOMER_SUPPORT',
+    'RETAIL_POS',
 ];
 export const APPLICATION_REGISTRY = {
     SUPER_ADMIN: { code: 'SUPER_ADMIN', displayName: 'Super Admin Portal', status: 'ACTIVE', origin: '', loginPath: '/login' },
@@ -26,6 +27,8 @@ export const APPLICATION_REGISTRY = {
     CRM: { code: 'CRM', displayName: 'CRM', status: 'PLANNED', origin: '', loginPath: '/login' },
     QUALITY_CENTER: { code: 'QUALITY_CENTER', displayName: 'Tester / Quality Center', status: 'ACTIVE', origin: '', loginPath: '/login' },
     CUSTOMER_SUPPORT: { code: 'CUSTOMER_SUPPORT', displayName: 'Customer Support', status: 'PLANNED', origin: '', loginPath: '/login' },
+    // Opens inside the shell (/pos), like Accounting, so it needs no origin of its own.
+    RETAIL_POS: { code: 'RETAIL_POS', displayName: 'Retail Point of Sale', status: 'PLANNED', origin: '', loginPath: '/login' },
 };
 export function isApplicationCode(value) {
     return typeof value === 'string' && APPLICATION_CODES.includes(value);

@@ -7,9 +7,10 @@ interface ApplicationGateProps {
     children: React.ReactNode;
 }
 /**
- * Shows its children only with a valid session for this application (a tenant-scoped token from
- * /api/users/login/application); otherwise asks for the client workspace and credentials. The session lives in
- * sessionStorage, so every screen of the same application shares one sign-in until the browser session ends.
+ * Shows its children only with a valid session for this application (a tenant-scoped token). A signed-in person picks
+ * one of their workspaces that grants the application and opens it without typing a password again (token exchange);
+ * otherwise they enter the client workspace and credentials. The session lives in sessionStorage, so every screen of
+ * the same application shares it until the browser session ends or they switch workspace.
  */
 export declare function ApplicationGate({ applicationCode, applicationName, children }: ApplicationGateProps): React.JSX.Element;
 interface ApplicationSignInProps {

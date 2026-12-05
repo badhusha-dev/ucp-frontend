@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Box, List, ListItemButton, ListItemText, Paper, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
+import SectionMenu from './SectionMenu';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@ecommerce/shared-library';
 import { can as hasPermission, visibleMenu } from './controlModel';
@@ -14,7 +15,11 @@ export default function OrderControlTower() {
   const can = (p: string) => hasPermission(user?.role, user?.permissions, p);
   const menu = visibleMenu(user?.role, user?.permissions);
   const [screen, setScreen] = useState<ScreenId | null>(null);
-  const [orderId, setOrderId] = useState<number | null>(null);
+  // ?order=<id> opens that order directly (linked from the orders list and other screens).
+  const [orderId, setOrderId] = useState<number | null>(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('order'));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  });
   const current = screen ?? menu[0]?.id;
   const item = menu.find((m) => m.id === current);
 
@@ -37,14 +42,10 @@ export default function OrderControlTower() {
 
   return (
     <Box sx={{ display: 'flex', gap: 2, p: { xs: 1, md: 3 }, flexDirection: { xs: 'column', md: 'row' } }}>
-      <Paper variant="outlined" sx={{ minWidth: 250, alignSelf: 'flex-start' }}>
-        <Typography variant="overline" sx={{ px: 2, pt: 1, display: 'block' }}>Order Management</Typography>
-        <List dense>{menu.map((m) => (
-          <ListItemButton key={m.id} selected={orderId === null && m.id === current} onClick={() => { setScreen(m.id); setOrderId(null); }}><ListItemText primary={m.label} /></ListItemButton>
-        ))}</List>
-      </Paper>
+      <SectionMenu title="Order Management" items={menu} selected={orderId === null ? current ?? null : null}
+        onSelect={(id) => { setScreen(id); setOrderId(null); }} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        {orderId === null && <Typography variant="h5" gutterBottom>{item?.label}</Typography>}
+        {orderId === null && <Typography variant="h5" component="h1" gutterBottom>{item?.label}</Typography>}
         {body}
       </Box>
     </Box>

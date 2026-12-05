@@ -71,8 +71,11 @@ export const ecommerceCatalogApi: CatalogAdminApi = {
   deleteCategory: (id: number, moveTo?: number | 'none') => run(async () => (await client.delete<{ productsMoved: number }>(`${ADMIN}/categories/${id}`,
     { params: moveTo === undefined ? undefined : { moveTo } })).data, 'The category could not be deleted.'),
   images: (id) => run(async () => (await client.get<CatalogImage[]>(`${ADMIN}/${id}/images`)).data, 'Photos could not be loaded.'),
+  // Stock levels are public; the batch endpoint refuses client application tokens (403), so this call sends none.
   stock: (ids) => run(async () => {
-    const { data } = await client.post<{ productId: number; stockQuantity: number }[]>('/api/stock/batch', ids);
+    const response = await fetch('/api/stock/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ids) });
+    if (!response.ok) throw new Error(`Stock request failed (${response.status})`);
+    const data = (await response.json()) as { productId: number; stockQuantity: number }[];
     return Object.fromEntries(data.map((row) => [row.productId, row.stockQuantity ?? 0]));
   }, 'Stock could not be loaded.'),
   uploadImage: (file) => run(async () => {

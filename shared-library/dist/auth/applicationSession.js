@@ -79,6 +79,13 @@ export async function signInToApplication(request, fetchImpl = fetch, apiBaseUrl
 }
 export function storeApplicationSession(session, storage) {
     storage.setItem(sessionStorageKey(session.applicationCode), JSON.stringify(session));
+    // Every application shows money in the business's currency (the token's "currency" claim).
+    const claims = decodeTokenClaims(session.token);
+    const currency = claims?.currency;
+    if (typeof currency === 'string' && /^[A-Z]{3}$/.test(currency))
+        storage.setItem('ucp.currency', currency);
+    // Extra currencies people may switch the screens to (code -> rate from the business currency).
+    storage.setItem('ucp.currency.rates', JSON.stringify(claims?.display_rates && typeof claims.display_rates === 'object' ? claims.display_rates : {}));
 }
 /** Returns the stored session for this application, clearing it if it is malformed, foreign or expired. */
 export function readApplicationSession(applicationCode, storage, nowMs = Date.now()) {
@@ -99,6 +106,10 @@ export function readApplicationSession(applicationCode, storage, nowMs = Date.no
 }
 export function clearApplicationSession(applicationCode, storage) {
     storage.removeItem(sessionStorageKey(applicationCode));
+}
+/** True when the platform session carries the permission (or the wildcard). Display decisions only. */
+export function hasPlatformPermission(session, permission) {
+    return Boolean(session && (session.permissions.includes('*') || session.permissions.includes(permission)));
 }
 const PLATFORM_KEY = STORAGE_PREFIX + 'PLATFORM';
 /** True when the token is an unexpired platform token (no tenant or application scope). */
@@ -159,6 +170,7 @@ function toPlatformSession(token) {
         token,
         email: typeof claims.sub === 'string' ? claims.sub : '',
         role: typeof claims.role === 'string' ? claims.role : '',
+        permissions: Array.isArray(claims.permissions) ? claims.permissions.filter((p) => typeof p === 'string') : [],
     };
 }
 /** Parses a session payload, accepting it only when it is for the expected application. */
@@ -176,4 +188,77 @@ function toSession(value, expectedCode) {
         tenantName: typeof v.tenantName === 'string' ? v.tenantName : '',
         role: typeof v.role === 'string' ? v.role : '',
     };
+}
+// ---- One sign-in across applications ------------------------------------------------------------------------
+// The person's client workspaces, and the exchange of the account sign-in for a client application session.
+// The server repeats every membership, entitlement, grant and role check.
+// Same shape check as config/applicationRegistry (kept local: this module has no runtime imports, see tests).
+function isKnownApplicationCode(value) {
+    return typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(value);
+}
+/** The workspaces that grant this application, for the one-click sign-in list. */
+export function workspacesFor(applications, applicationCode) {
+    if (!applications)
+        return [];
+    return applications.workspaces.filter((workspace) => workspace.applications.some((application) => application.applicationCode === applicationCode));
+}
+/** Parses /api/users/me/workspaces, dropping anything malformed or naming an unknown application. */
+export function parseMyApplications(body) {
+    const raw = (body ?? {});
+    const platform = Array.isArray(raw.platform) ? raw.platform.flatMap((entry) => {
+        const item = entry;
+        return isKnownApplicationCode(item.applicationCode) && typeof item.displayName === 'string'
+            ? [{ applicationCode: item.applicationCode, displayName: item.displayName }] : [];
+    }) : [];
+    const workspaces = Array.isArray(raw.workspaces) ? raw.workspaces.flatMap((entry) => {
+        const item = entry;
+        if (typeof item.tenantId !== 'string' || typeof item.slug !== 'string' || typeof item.name !== 'string')
+            return [];
+        const applications = Array.isArray(item.applications) ? item.applications.flatMap((app) => {
+            const a = app;
+            return isKnownApplicationCode(a.applicationCode) && typeof a.displayName === 'string' && typeof a.role === 'string'
+                ? [{ applicationCode: a.applicationCode, displayName: a.displayName, role: a.role }] : [];
+        }) : [];
+        return [{ tenantId: item.tenantId, slug: item.slug, name: item.name, applications }];
+    }) : [];
+    return { platform, workspaces };
+}
+export async function fetchMyApplications(platformToken, fetchImpl = fetch, apiBaseUrl = '') {
+    const response = await fetchImpl(`${apiBaseUrl}/api/users/me/workspaces`, { headers: { Authorization: `Bearer ${platformToken}` } });
+    if (!response.ok)
+        throw new ApplicationSignInError('Your workspaces could not be loaded.', response.status);
+    return parseMyApplications(await response.json().catch(() => null));
+}
+/** Opens a client application with the current account sign-in; no password is sent again. */
+export async function exchangeForApplication(request, platformToken, fetchImpl = fetch, apiBaseUrl = '') {
+    let response;
+    try {
+        response = await fetchImpl(`${apiBaseUrl}/api/users/login/application/exchange`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${platformToken}` },
+            body: JSON.stringify({ applicationCode: request.applicationCode, tenantSlug: request.tenantSlug }),
+        });
+    }
+    catch {
+        throw new ApplicationSignInError('The sign-in service could not be reached. Try again shortly.', 0);
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+        const messages = {
+            401: 'Your sign-in has ended. Sign in again.',
+            403: 'Your account does not have access to this application for that client.',
+            429: 'Too many sign-in attempts. Wait a minute and try again.',
+        };
+        throw new ApplicationSignInError(messages[response.status] ?? 'Sign in failed. Please try again.', response.status);
+    }
+    const session = body && typeof body.token === 'string' && typeof body.tenantId === 'string'
+        ? { token: body.token, applicationCode: request.applicationCode, tenantId: body.tenantId,
+            tenantSlug: typeof body.tenantSlug === 'string' ? body.tenantSlug : request.tenantSlug,
+            tenantName: typeof body.tenantName === 'string' ? body.tenantName : '',
+            role: typeof body.role === 'string' ? body.role : '' }
+        : null;
+    if (!session || !isUsableApplicationToken(session.token, request.applicationCode, session.tenantId)) {
+        throw new ApplicationSignInError('The sign-in response was not valid for this application.', response.status);
+    }
+    return session;
 }

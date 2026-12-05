@@ -175,7 +175,7 @@ export default function LoginPage() {
             </Typography>
 
             <Typography variant="body1" sx={{ color: '#CBD5E1', fontSize: '1rem', mb: 4, lineHeight: 1.5 }}>
-              The high-performance composable storefront powered by Spring Boot 3 microservices, Istio mTLS service mesh, and sub-second React microfrontends.
+              One sign-in for shopping, your orders and rewards, and the business applications your team gives you.
             </Typography>
 
             {/* Architecture Highlights */}
@@ -197,10 +197,10 @@ export default function LoginPage() {
                 </Box>
                 <Box>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    Instant Microfrontend Routing
+                    Shop and track orders
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#94A3B8' }}>
-                    Seamless module federation across Product, Order & User apps
+                    Browse the catalog, check out and follow every delivery
                   </Typography>
                 </Box>
               </Box>
@@ -222,10 +222,10 @@ export default function LoginPage() {
                 </Box>
                 <Box>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    Vault &amp; Istio mTLS Hardened
+                    Your account, protected
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#94A3B8' }}>
-                    Strict NetworkPolicies, SPIFFE identities & dynamic secrets
+                    See where you are signed in and sign out other devices
                   </Typography>
                 </Box>
               </Box>
@@ -247,10 +247,10 @@ export default function LoginPage() {
                 </Box>
                 <Box>
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    Resilience4j Self-Healing
+                    Rewards on every order
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#94A3B8' }}>
-                    Non-blocking fallbacks, circuit breakers & Kafka DLQ
+                    Earn points and move up membership tiers
                   </Typography>
                 </Box>
               </Box>
@@ -261,7 +261,7 @@ export default function LoginPage() {
           <Box sx={{ mt: 4, pt: 3, borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
             <Typography variant="caption" sx={{ color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 1 }}>
               <ShieldRounded sx={{ fontSize: 16, color: '#10B981' }} />
-              256-Bit SSL &bull; Zero-Trust SPIFFE Identity &bull; SOC-2 Compliant
+              Encrypted connection &bull; Your password is never shown to staff
             </Typography>
           </Box>
         </Box>
@@ -273,7 +273,7 @@ export default function LoginPage() {
               Universal Sign In
             </Typography>
             <Typography variant="body2" sx={{ color: '#64748B' }}>
-              Select a demo persona for instant access, or sign in with your registered account.
+              Sign in with your email and password.
             </Typography>
           </Box>
 
@@ -422,7 +422,7 @@ export default function LoginPage() {
               size="small"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. admin@ecommerce.com"
+              placeholder="you@example.com"
               required
               sx={{ mb: 2 }}
               InputProps={{

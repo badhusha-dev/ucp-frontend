@@ -244,6 +244,9 @@ export default function AdminUserList() {
         <Typography variant="body1" sx={{ color: '#64748B' }}>
           Administer platform access, assign RBAC permissions, and manage active user identities across microservices.
         </Typography>
+        <Button variant="contained" href="/profile/team" sx={{ mt: 2, textTransform: 'none', fontWeight: 700 }}>
+          Team access: applications, roles, permissions and menus
+        </Button>
       </Box>
 
       {/* 2. Metric Highlight Cards */}
@@ -381,6 +384,8 @@ export default function AdminUserList() {
                     value={user.role}
                     disabled={(roles.find((role) => role.key === user.role)?.hierarchyLevel || 0) >= (roles.find((role) => role.key === actorRole)?.hierarchyLevel || 0) && actorRole !== 'SUPER_ADMIN'}
                     onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                    inputProps={{ 'aria-label': `Role for ${user.email}` }}
+                    SelectDisplayProps={{ 'aria-label': `Role for ${user.email}` }}
                     size="small"
                     sx={{
                       fontWeight: 700,
@@ -401,6 +406,7 @@ export default function AdminUserList() {
                       checked={user.active}
                       disabled={(roles.find((role) => role.key === user.role)?.hierarchyLevel || 0) >= (roles.find((role) => role.key === actorRole)?.hierarchyLevel || 0) && actorRole !== 'SUPER_ADMIN'}
                       onChange={(e) => handleStatusChange(user.id, e.target.checked)}
+                      inputProps={{ 'aria-label': `Account active for ${user.email}` }}
                       color="success"
                       size="small"
                     />

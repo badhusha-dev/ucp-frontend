@@ -1,7 +1,6 @@
 // Which token a request carries; see requestAuth.ts. Kept free of runtime imports so it can be unit-tested directly.
 // First match wins. `null` means "platform token" for an admin path that is not tenant-scoped.
 const RULES = [
-    { pattern: /^\/api\/products\/admin\/analytics(\/|$)/, application: null },
     { pattern: /^\/api\/products\/admin(\/|$)/, application: 'ECOMMERCE_ADMIN' },
     { pattern: /^\/api\/orders\/admin(\/|$)/, application: 'ECOMMERCE_ADMIN' },
     { pattern: /^\/api\/stock\/admin(\/|$)/, application: 'ECOMMERCE_ADMIN' },
@@ -15,6 +14,9 @@ const RULES = [
     { pattern: /^\/api\/accounting\/admin(\/|$)/, application: 'ACCOUNTING' },
     { pattern: /^\/api\/admin\/qa(\/|$)/, application: 'QUALITY_CENTER' },
     { pattern: /^\/api\/delivery(\/|$)/, application: 'DELIVERY_OPS' },
+    { pattern: /^\/api\/pos(\/|$)/, application: 'RETAIL_POS' },
+    // Client team administration (role engine v2) runs on the E-commerce Admin session until the launcher (step 2).
+    { pattern: /^\/api\/tenant(\/|$)/, application: 'ECOMMERCE_ADMIN' },
 ];
 /** The path part of a request URL (absolute or relative, with or without a query string). */
 export function requestPath(url) {

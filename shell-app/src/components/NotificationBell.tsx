@@ -95,7 +95,7 @@ const NotificationBell: React.FC = () => {
 
     return (
         <Box sx={{ mr: 2 }}>
-            <IconButton color="inherit" onClick={handleClick}>
+            <IconButton color="inherit" onClick={handleClick} aria-label="Notifications">
                 <Badge badgeContent={unreadCount} color="error">
                     <NotificationsIcon />
                 </Badge>
@@ -146,7 +146,7 @@ const NotificationBell: React.FC = () => {
                                     {new Date(notif.createdAt).toLocaleString()}
                                 </Typography>
                             </Box>
-                            <IconButton size="small" onClick={(e) => { e.stopPropagation(); deleteNotification(notif.id); }}>
+                            <IconButton size="small" aria-label="Delete notification" onClick={(e) => { e.stopPropagation(); deleteNotification(notif.id); }}>
                                 <DeleteIcon fontSize="small" />
                             </IconButton>
                         </MenuItem>
